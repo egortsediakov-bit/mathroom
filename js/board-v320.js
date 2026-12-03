@@ -817,13 +817,51 @@
       return x;
     };
     const normalizePage=(p,i=0)=>{const now=new Date().toISOString(),src=p&&typeof p==='object'&&!Array.isArray(p)?p:{};return {...src,id:src.id||uid(),teacher_id:src.teacher_id||S.user?.id||'',student_id:src.student_id??(localOnly?null:studentId),title:String(src.title||`${localOnly?'Черновик':'Лист'} ${i+1}`),sort_order:Number.isFinite(Number(src.sort_order))?Number(src.sort_order):i,elements:(Array.isArray(src.elements)?src.elements:[]).map(normalizeElement).filter(Boolean),created_at:src.created_at||now,updated_at:src.updated_at||now}};
-    const readLocal=()=>{try{const raw=JSON.parse(localStorage.getItem(localKey)||'[]');return Array.isArray(raw)?raw.map(normalizePage):[]}catch(e){console.warn('[Mathroom scratch migrate]',e);try{localStorage.setItem(`${localKey}.broken.${Date.now()}`,localStorage.getItem(localKey)||'')}catch{}return []}};
-    const writeLocal=()=>{if(!localOnly)return;try{localStorage.setItem(localKey,JSON.stringify(pages.map((x,i)=>normalizePage({...x,sort_order:i,updated_at:new Date().toISOString()},i))))}catch(e){console.warn('[Mathroom board scratch]',e)}};
+    let localReadFailed=false,localWriteFailed=false,localDirty=false;
+    const readLocal=()=>{
+      try{
+        const value=localStorage.getItem(localKey);
+        if(value===null)return [];
+        const raw=JSON.parse(value);
+        if(!Array.isArray(raw))throw new Error('Invalid scratch data');
+        return raw.map(normalizePage);
+      }catch(e){
+        localReadFailed=true;
+        console.warn('[Mathroom scratch read]',e);
+        return [];
+      }
+    };
+    const writeLocal=()=>{
+      if(!localOnly)return true;
+      try{
+        if(localReadFailed)throw new Error('Existing scratch data could not be read');
+        const previous=localStorage.getItem(localKey);
+        const next=JSON.stringify(pages.map((x,i)=>normalizePage({...x,sort_order:i},i)));
+        if(previous!==next){
+          // Keep a recovery copy only when a nonempty sheet would become empty
+          // or disappear. Explicit clear/delete still changes the active draft.
+          if(previous){
+            const old=JSON.parse(previous);
+            const nextById=new Map(pages.map(p=>[p.id,p]));
+            if(old.some(p=>p?.elements?.length&&!nextById.get(p.id)?.elements?.length)){
+              try{localStorage.setItem(localKey+'.recovery',previous)}catch(e){console.warn('[Mathroom scratch backup]',e)}
+            }
+          }
+          localStorage.setItem(localKey,next);
+        }
+        localWriteFailed=false;localDirty=false;return true;
+      }catch(e){
+        localWriteFailed=true;
+        console.warn('[Mathroom board scratch]',e);
+        return false;
+      }
+    };
+    const localStorageSafeHasDraft=()=>{try{return localStorage.getItem(localKey)!==null}catch{return true}};
     let pages=[];
     if(localOnly){
       pages=readLocal();
       if(!pages.length)pages=[normalizePage({title:'Черновик 1',elements:[]},0)];
-      writeLocal();
+      if(!localReadFailed&&!localStorageSafeHasDraft())writeLocal();
     }else{
       let q=sb.from('board_pages').select('*').eq('student_id',studentId);
       q=lessonId?q.eq('lesson_id',lessonId):q.is('lesson_id',null);
@@ -1482,7 +1520,7 @@
         b.onclick=()=>switchPage(b.dataset.page);
       });
     }
-    function pagesChanged(){if(localOnly)writeLocal();else pagesChannel?.send({type:'broadcast',event:'pages',payload:{}})}
+    function pagesChanged(){if(localOnly){const ok=writeLocal();setSyncState(ok?'saved':'error',ok?'Черновик сохранён':'Черновик не сохранён · ошибка хранилища')}else pagesChannel?.send({type:'broadcast',event:'pages',payload:{}})}
     async function deletePageRecord(id){if(localOnly)return;const {error}=await sb.from('board_pages').delete().eq('id',id);if(error)throw error}
     function setSyncState(state,text=''){
       if(!status)return;
@@ -1556,7 +1594,7 @@
     async function save(){
       clearTimeout(saveTimer);if(!current)return;
       const p=pages.find(x=>x.id===current.id);if(p){p.elements=clone(elements);p.updated_at=new Date().toISOString()}
-      if(localOnly){writeLocal();setSyncState('saved','Черновик сохранён');return}
+      if(localOnly){const ok=writeLocal();setSyncState(ok?'saved':'error',ok?'Черновик сохранён':'Черновик не сохранён · ошибка хранилища');return}
       if(!boardNetworkOnline){try{localStorage.setItem(offlineSnapshotKey,JSON.stringify({pageId:current.id,elements,at:Date.now()}))}catch{}setSyncState('offline');return}
       if(saveInFlight){scheduleSave();return}
       saveInFlight=true;setSyncState('syncing');
@@ -1570,7 +1608,7 @@
       }catch(error){console.error('[Mathroom board save]',error);try{localStorage.setItem(offlineSnapshotKey,JSON.stringify({pageId,elements:localSnapshot,at:Date.now()}))}catch{}setSyncState('error')}
       finally{saveInFlight=false}
     }
-    function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(save,1800)}
+    function scheduleSave(){clearTimeout(saveTimer);if(localOnly){localDirty=true;setSyncState('syncing','Сохранение черновика…');saveTimer=setTimeout(save,250);return}saveTimer=setTimeout(save,1800)}
     function broadcast(){const ops=diffLocalOps();if(ops.length)sendOpBatch(ops)}
     function broadcastState(force=false){
       if(localOnly||!channel||!channelSubscribed)return;
@@ -2946,7 +2984,7 @@
     function joinChannel(){
       if(channel)sb.removeChannel(channel);channel=null;channelSubscribed=false;
       if(!current)return;
-      if(localOnly){setSyncState('saved','Локальный черновик');return}
+      if(localOnly){setSyncState(localReadFailed||localWriteFailed?'error':'saved',localReadFailed||localWriteFailed?'Черновик не сохранён · ошибка хранилища':'Локальный черновик');return}
       setSyncState(boardNetworkOnline?'connecting':'offline');
       channel=sb.channel(`board:${current.id}`,{config:{private:true}})
         .on('broadcast',{event:'ops'},({payload})=>{
@@ -3161,7 +3199,8 @@
     if(lessonId&&isTeacher){if(!readCheckpoints().length)setTimeout(()=>saveCheckpoint('Начало урока'),800);checkpointTimer=setInterval(()=>saveCheckpoint('Авто · '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})).catch(()=>{}),5*60*1000)}
 
     const onBoardPageHide=()=>{
-      if(localOnly||!current)return;
+      if(!current)return;
+      if(localOnly){if(localDirty||localWriteFailed)save();return}
       if(!boardNetworkOnline||saveInFlight||pendingOps.length||dbPendingOps.length){try{localStorage.setItem(offlineSnapshotKey,JSON.stringify({pageId:current.id,elements,at:Date.now()}))}catch{}}
     };
     const onBoardOnline=()=>{
@@ -3177,6 +3216,8 @@
     };
     window.addEventListener('online',onBoardOnline);
     window.addEventListener('offline',onBoardOffline);
+    const onScratchVisibility=()=>{if(localOnly&&document.visibilityState==='hidden'&&(localDirty||localWriteFailed))save()};
+    document.addEventListener('visibilitychange',onScratchVisibility);
     window.addEventListener('pagehide',onBoardPageHide);
     if(recoveredOffline&&!localOnly)setSyncState(boardNetworkOnline?'syncing':'offline',boardNetworkOnline?'Восстановлены локальные изменения · синхронизация…':'Офлайн · локальные изменения восстановлены');
     else if(!boardNetworkOnline)setSyncState('offline');
@@ -3219,6 +3260,7 @@
       window.removeEventListener('drop',clearDragOverlay,true);
       window.removeEventListener('online',onBoardOnline);
       window.removeEventListener('offline',onBoardOffline);
+      document.removeEventListener('visibilitychange',onScratchVisibility);
       window.removeEventListener('pagehide',onBoardPageHide);
       if(channel)sb.removeChannel(channel);
       if(pagesChannel)sb.removeChannel(pagesChannel);
