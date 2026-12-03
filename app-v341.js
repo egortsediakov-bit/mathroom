@@ -3993,15 +3993,7 @@ async function renderBoardPage(){
   const root=document.getElementById('boardRoot');
   try{
     const scratchKey=`mathroom.teacher.scratch.${teacherKey}`;
-    let controller=null;
-    try{controller=await mountBoard(root,'teacher-scratch',true,{localOnly:true,localKey:scratchKey})}
-    catch(firstError){
-      console.warn('[Mathroom scratch] первая загрузка не удалась, восстанавливаем чистое рабочее состояние',firstError);
-      try{const old=localStorage.getItem(scratchKey);if(old)localStorage.setItem(`${scratchKey}.backup.${Date.now()}`,old);localStorage.removeItem(scratchKey)}catch{}
-      root.innerHTML='';
-      controller=await mountBoard(root,'teacher-scratch',true,{localOnly:true,localKey:scratchKey});
-      toast('Черновик восстановлен. Старые данные сохранены в резервной копии браузера.');
-    }
+    const controller=await mountBoard(root,'teacher-scratch',true,{localOnly:true,localKey:scratchKey});
     S.boardController=controller||null;
     if(!controller){
       root.innerHTML=`<div class="card"><h2>Не удалось открыть черновик</h2><p class="muted">Попробуй обновить страницу. Если проблема повторится, перезапусти черновик кнопкой ниже.</p><div class="actions"><button class="btn primary" id="retryBoardMount">Обновить черновик</button></div></div>`;

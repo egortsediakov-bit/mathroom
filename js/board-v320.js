@@ -157,6 +157,51 @@
     return blob;
   }
 
+  // Scratch records live separately from assets and retain the original account key.
+  let scratchDbPromise=null;
+  function openScratchDb(){
+    if(!scratchDbPromise)scratchDbPromise=new Promise((resolve,reject)=>{
+      const req=indexedDB.open('mathroom-scratch-v1',1);
+      req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('drafts'))req.result.createObjectStore('drafts')};
+      req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();scratchDbPromise=null};resolve(db)};
+      req.onerror=()=>reject(req.error||new Error('IndexedDB unavailable'));
+      req.onblocked=()=>reject(new Error('IndexedDB blocked'));
+    }).catch(e=>{scratchDbPromise=null;throw e});
+    return scratchDbPromise;
+  }
+  async function scratchRead(key){
+    const db=await openScratchDb();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('drafts','readonly'),r=tx.objectStore('drafts').get(key);
+      r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+      tx.onabort=()=>reject(tx.error||new Error('Scratch read aborted'));
+    });
+  }
+  function scratchUpdateOnDb(db,key,update){
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('drafts','readwrite'),store=tx.objectStore('drafts'),r=store.get(key);
+      let result,err;
+      r.onsuccess=()=>{try{result=update(r.result);store.put(result,key)}catch(e){err=e;tx.abort()}};
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(err||tx.error||new Error('Scratch write aborted'));
+      tx.onerror=()=>{};
+    });
+  }
+  async function scratchLoad(key){
+    const db=await openScratchDb();
+    let record=await scratchRead(key);
+    if(record!==undefined){if(!Array.isArray(record.pages))throw new Error('Invalid IndexedDB scratch');return record.pages}
+    // Never remove legacy data, including recovery and timestamped backups.
+    const raw=localStorage.getItem(key);
+    const legacy=raw===null?[]:JSON.parse(raw);
+    if(!Array.isArray(legacy))throw new Error('Invalid legacy scratch');
+    let recovery=null;
+    try{const rawBackup=localStorage.getItem(key+'.recovery');if(rawBackup){const p=JSON.parse(rawBackup);if(Array.isArray(p))recovery=p}}catch{}
+    record=await scratchUpdateOnDb(db,key,old=>old===undefined?{pages:legacy,recovery,updatedAt:Date.now()}:old);
+    if(!Array.isArray(record.pages))throw new Error('Invalid IndexedDB scratch');
+    return record.pages;
+  }
+
   function openLocalAssetDb(){
     if(localAssetDbPromise)return localAssetDbPromise;
     localAssetDbPromise=new Promise((resolve,reject)=>{
@@ -817,51 +862,33 @@
       return x;
     };
     const normalizePage=(p,i=0)=>{const now=new Date().toISOString(),src=p&&typeof p==='object'&&!Array.isArray(p)?p:{};return {...src,id:src.id||uid(),teacher_id:src.teacher_id||S.user?.id||'',student_id:src.student_id??(localOnly?null:studentId),title:String(src.title||`${localOnly?'Черновик':'Лист'} ${i+1}`),sort_order:Number.isFinite(Number(src.sort_order))?Number(src.sort_order):i,elements:(Array.isArray(src.elements)?src.elements:[]).map(normalizeElement).filter(Boolean),created_at:src.created_at||now,updated_at:src.updated_at||now}};
-    let localReadFailed=false,localWriteFailed=false,localDirty=false;
-    const readLocal=()=>{
-      try{
-        const value=localStorage.getItem(localKey);
-        if(value===null)return [];
-        const raw=JSON.parse(value);
-        if(!Array.isArray(raw))throw new Error('Invalid scratch data');
-        return raw.map(normalizePage);
-      }catch(e){
-        localReadFailed=true;
-        console.warn('[Mathroom scratch read]',e);
-        return [];
-      }
-    };
+    let localReadFailed=false,localWriteFailed=false,localDirty=false,localPending=0,localSaveVersion=0;
+    let scratchDb=null;
+    const readLocal=async()=> (await scratchLoad(localKey)).map(normalizePage);
     const writeLocal=()=>{
-      if(!localOnly)return true;
+      if(!localOnly)return Promise.resolve(true);
+      const version=++localSaveVersion;
+      localPending++;
+      let pending;
       try{
-        if(localReadFailed)throw new Error('Existing scratch data could not be read');
-        const previous=localStorage.getItem(localKey);
-        const next=JSON.stringify(pages.map((x,i)=>normalizePage({...x,sort_order:i},i)));
-        if(previous!==next){
-          // Keep a recovery copy only when a nonempty sheet would become empty
-          // or disappear. Explicit clear/delete still changes the active draft.
-          if(previous){
-            const old=JSON.parse(previous);
-            const nextById=new Map(pages.map(p=>[p.id,p]));
-            if(old.some(p=>p?.elements?.length&&!nextById.get(p.id)?.elements?.length)){
-              try{localStorage.setItem(localKey+'.recovery',previous)}catch(e){console.warn('[Mathroom scratch backup]',e)}
-            }
-          }
-          localStorage.setItem(localKey,next);
-        }
-        localWriteFailed=false;localDirty=false;return true;
-      }catch(e){
-        localWriteFailed=true;
-        console.warn('[Mathroom board scratch]',e);
-        return false;
-      }
+        if(localReadFailed||!scratchDb)throw new Error('Scratch storage not loaded');
+        const next=pages.map((x,i)=>normalizePage({...clone(x),sort_order:i},i));
+        // Start the transaction synchronously, including during pagehide.
+        pending=scratchUpdateOnDb(scratchDb,localKey,previous=>{
+          const old=previous?.pages||[],byId=new Map(next.map(p=>[p.id,p]));
+          const removed=old.some(p=>p?.elements?.length&&!byId.get(p.id)?.elements?.length);
+          return {pages:next,recovery:removed?old:(previous?.recovery||null),updatedAt:Date.now()};
+        });
+      }catch(e){pending=Promise.reject(e)}
+      return pending.then(()=>{if(version===localSaveVersion){localWriteFailed=false;localDirty=false}return true},e=>{
+        localWriteFailed=true;console.warn('[Mathroom board scratch IndexedDB]',e);return false;
+      }).finally(()=>localPending--);
     };
-    const localStorageSafeHasDraft=()=>{try{return localStorage.getItem(localKey)!==null}catch{return true}};
     let pages=[];
     if(localOnly){
-      pages=readLocal();
+      scratchDb=await openScratchDb();
+      pages=await readLocal();
       if(!pages.length)pages=[normalizePage({title:'Черновик 1',elements:[]},0)];
-      if(!localReadFailed&&!localStorageSafeHasDraft())writeLocal();
     }else{
       let q=sb.from('board_pages').select('*').eq('student_id',studentId);
       q=lessonId?q.eq('lesson_id',lessonId):q.is('lesson_id',null);
@@ -1520,7 +1547,7 @@
         b.onclick=()=>switchPage(b.dataset.page);
       });
     }
-    function pagesChanged(){if(localOnly){const ok=writeLocal();setSyncState(ok?'saved':'error',ok?'Черновик сохранён':'Черновик не сохранён · ошибка хранилища')}else pagesChannel?.send({type:'broadcast',event:'pages',payload:{}})}
+    function pagesChanged(){if(localOnly){writeLocal().then(ok=>{if(!localPending)setSyncState(ok?'saved':'error',ok?'Черновик сохранён':'Черновик не сохранён · ошибка хранилища')})}else pagesChannel?.send({type:'broadcast',event:'pages',payload:{}})}
     async function deletePageRecord(id){if(localOnly)return;const {error}=await sb.from('board_pages').delete().eq('id',id);if(error)throw error}
     function setSyncState(state,text=''){
       if(!status)return;
@@ -1594,7 +1621,7 @@
     async function save(){
       clearTimeout(saveTimer);if(!current)return;
       const p=pages.find(x=>x.id===current.id);if(p){p.elements=clone(elements);p.updated_at=new Date().toISOString()}
-      if(localOnly){const ok=writeLocal();setSyncState(ok?'saved':'error',ok?'Черновик сохранён':'Черновик не сохранён · ошибка хранилища');return}
+      if(localOnly){const ok=await writeLocal();if(!localPending)setSyncState(ok?'saved':'error',ok?'Черновик сохранён':'Черновик не сохранён · ошибка хранилища');return}
       if(!boardNetworkOnline){try{localStorage.setItem(offlineSnapshotKey,JSON.stringify({pageId:current.id,elements,at:Date.now()}))}catch{}setSyncState('offline');return}
       if(saveInFlight){scheduleSave();return}
       saveInFlight=true;setSyncState('syncing');
@@ -2248,9 +2275,17 @@
       m.querySelectorAll('[data-use-template]').forEach(b=>b.onclick=()=>{const t=list.find(x=>x.id===b.dataset.useTemplate);if(!t)return;pushElementsHistory();const add=(t.elements||[]).map(x=>({...clone(x),id:uid()}));elements.push(...add);m.remove();changed();fitAll();toast('Шаблон вставлен')});
       m.querySelectorAll('[data-del-template]').forEach(b=>b.onclick=()=>{saveBoardTemplates(list.filter(x=>x.id!==b.dataset.delTemplate));b.closest('.row')?.remove();toast('Шаблон удалён')})
     }
-    function scratchPages(){try{const v=JSON.parse(localStorage.getItem(scratchStorageKey)||'[]');return Array.isArray(v)?v:[]}catch{return[]}}
-    function copyToScratch(){const arr=scratchPages();arr.push({id:uid(),teacher_id:S.user?.id||'',student_id:null,title:`${options.studentName||'Ученик'} · ${current.title||'Лист'}`,sort_order:arr.length,elements:clone(elements),created_at:new Date().toISOString(),updated_at:new Date().toISOString()});localStorage.setItem(scratchStorageKey,JSON.stringify(arr));toast('Лист скопирован в черновик преподавателя')}
-    function copyFromScratch(){const arr=scratchPages();if(!arr.length)return toast('Черновик пуст');const m=modal(`<h2>Вставить из черновика</h2><div class="list">${arr.map(p=>`<div class="row"><div><b>${esc(p.title||'Черновик')}</b><span class="small muted">${(p.elements||[]).length} объектов</span></div><button class="btn sm primary" data-scratch-page="${p.id}">Вставить</button></div>`).join('')}</div>`);m.querySelectorAll('[data-scratch-page]').forEach(b=>b.onclick=()=>{const p=arr.find(x=>x.id===b.dataset.scratchPage);if(!p)return;if((p.elements||[]).length>=8)writeCheckpointSnapshot('Перед вставкой из черновика');pushElementsHistory();elements.push(...(p.elements||[]).map(x=>{const o=freshOwnedObject(x);o.locked=false;return o}));m.remove();changed();fitAll();toast('Черновик добавлен на доску ученика')})}
+    async function scratchPages(){return scratchLoad(scratchStorageKey)}
+    async function copyToScratch(){
+      try{
+        const item={id:uid(),teacher_id:S.user?.id||'',student_id:null,title:`${options.studentName||'Ученик'} · ${current.title||'Лист'}`,elements:clone(elements),created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+        await scratchLoad(scratchStorageKey);
+        const db=await openScratchDb();
+        await scratchUpdateOnDb(db,scratchStorageKey,old=>({...old,pages:[...(old?.pages||[]),{...item,sort_order:old?.pages?.length||0}],updatedAt:Date.now()}));
+        toast('Лист скопирован в черновик преподавателя');
+      }catch(e){console.warn('[Mathroom scratch copy]',e);toast('Не удалось сохранить копию черновика')}
+    }
+    async function copyFromScratch(){let arr;try{arr=await scratchPages()}catch(e){console.warn('[Mathroom scratch read]',e);return toast('Не удалось открыть черновик')}if(!arr.length)return toast('Черновик пуст');const m=modal(`<h2>Вставить из черновика</h2><div class="list">${arr.map(p=>`<div class="row"><div><b>${esc(p.title||'Черновик')}</b><span class="small muted">${(p.elements||[]).length} объектов</span></div><button class="btn sm primary" data-scratch-page="${p.id}">Вставить</button></div>`).join('')}</div>`);m.querySelectorAll('[data-scratch-page]').forEach(b=>b.onclick=()=>{const p=arr.find(x=>x.id===b.dataset.scratchPage);if(!p)return;if((p.elements||[]).length>=8)writeCheckpointSnapshot('Перед вставкой из черновика');pushElementsHistory();elements.push(...(p.elements||[]).map(x=>{const o=freshOwnedObject(x);o.locked=false;return o}));m.remove();changed();fitAll();toast('Черновик добавлен на доску ученика')})}
         function readCheckpoints(){if(!checkpointKey)return[];try{const v=JSON.parse(localStorage.getItem(checkpointKey)||'[]');return Array.isArray(v)?v:[]}catch{return[]}}
     function writeCheckpointSnapshot(label='Контрольная точка'){
       if(!checkpointKey||!current)return;
@@ -2979,7 +3014,7 @@
       },true);
     }
 
-    async function refreshPages(){if(localOnly){const stored=readLocal();if(!stored.length)return;const old=current?.id;pages=stored;const found=pages.find(x=>x.id===old);if(found){current=found;if(!moveStart&&!drawing)elements=clone(found.elements||[]).map(normalizeElement).filter(Boolean)}else{current=pages[0];elements=clone(current?.elements||[]).map(normalizeElement).filter(Boolean)}collabBaseline=clone(elements);renderTabs();render();return}let q=sb.from('board_pages').select('*').eq('student_id',studentId);q=lessonId?q.eq('lesson_id',lessonId):q.is('lesson_id',null);const {data}=await q.order('sort_order');if(!data)return;const old=current?.id;pages=data.map(normalizePage);const found=pages.find(x=>x.id===old);if(found){current=found;if(!moveStart&&!drawing)elements=clone(found.elements||[]).map(normalizeElement).filter(Boolean)}else{current=pages[0];elements=clone(current?.elements||[]).map(normalizeElement).filter(Boolean)}collabBaseline=clone(elements);renderTabs();render();joinChannel()}
+    async function refreshPages(){if(localOnly){if(localDirty||localPending)return;const stored=await readLocal();if(!stored.length)return;const old=current?.id;pages=stored;const found=pages.find(x=>x.id===old);if(found){current=found;if(!moveStart&&!drawing)elements=clone(found.elements||[]).map(normalizeElement).filter(Boolean)}else{current=pages[0];elements=clone(current?.elements||[]).map(normalizeElement).filter(Boolean)}collabBaseline=clone(elements);renderTabs();render();return}let q=sb.from('board_pages').select('*').eq('student_id',studentId);q=lessonId?q.eq('lesson_id',lessonId):q.is('lesson_id',null);const {data}=await q.order('sort_order');if(!data)return;const old=current?.id;pages=data.map(normalizePage);const found=pages.find(x=>x.id===old);if(found){current=found;if(!moveStart&&!drawing)elements=clone(found.elements||[]).map(normalizeElement).filter(Boolean)}else{current=pages[0];elements=clone(current?.elements||[]).map(normalizeElement).filter(Boolean)}collabBaseline=clone(elements);renderTabs();render();joinChannel()}
     function broadcastTransient(kind,payload){channel?.send({type:'broadcast',event:'transient',payload:{pageId:current?.id,actor:actorKey,kind,...payload}}).catch(()=>{})}
     function joinChannel(){
       if(channel)sb.removeChannel(channel);channel=null;channelSubscribed=false;
@@ -3218,6 +3253,8 @@
     window.addEventListener('offline',onBoardOffline);
     const onScratchVisibility=()=>{if(localOnly&&document.visibilityState==='hidden'&&(localDirty||localWriteFailed))save()};
     document.addEventListener('visibilitychange',onScratchVisibility);
+    const warnUnsavedScratch=e=>{if(localOnly&&(localDirty||localPending||localWriteFailed)){e.preventDefault();e.returnValue='';}};
+    window.addEventListener('beforeunload',warnUnsavedScratch);
     window.addEventListener('pagehide',onBoardPageHide);
     if(recoveredOffline&&!localOnly)setSyncState(boardNetworkOnline?'syncing':'offline',boardNetworkOnline?'Восстановлены локальные изменения · синхронизация…':'Офлайн · локальные изменения восстановлены');
     else if(!boardNetworkOnline)setSyncState('offline');
@@ -3261,6 +3298,7 @@
       window.removeEventListener('online',onBoardOnline);
       window.removeEventListener('offline',onBoardOffline);
       document.removeEventListener('visibilitychange',onScratchVisibility);
+      window.removeEventListener('beforeunload',warnUnsavedScratch);
       window.removeEventListener('pagehide',onBoardPageHide);
       if(channel)sb.removeChannel(channel);
       if(pagesChannel)sb.removeChannel(pagesChannel);
