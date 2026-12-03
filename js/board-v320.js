@@ -1788,11 +1788,109 @@
     }
     function downloadDataUrl(dataUrl,name){const a=document.createElement('a');a.href=dataUrl;a.download=name;document.body.appendChild(a);a.click();a.remove()}
     async function exportCurrentPng(){try{await save();status.textContent='Экспорт PNG…';const data=await pagePngData(elements);downloadDataUrl(data,`${(current.title||'mathroom-board').replace(/[^a-zа-яё0-9_-]+/gi,'_')}.png`);status.textContent=localOnly?'Черновик сохранён':'Сохранено';toast('Лист экспортирован в PNG')}catch(e){fail(e)}}
+    let pdfExportBusy=false, pdfVectorLoader=null;
+    function loadPdfVector(){
+      if(window.jspdf?.jsPDF?.API?.svg)return Promise.resolve();
+      if(!pdfVectorLoader)pdfVectorLoader=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='https://cdn.jsdelivr.net/npm/svg2pdf.js@2.4.0/dist/svg2pdf.umd.min.js';
+        const timer=setTimeout(()=>{script.remove();reject(new Error('SVG PDF timeout'))},12000);
+        script.onload=()=>{clearTimeout(timer);window.jspdf?.jsPDF?.API?.svg?resolve():reject(new Error('SVG PDF unavailable'))};
+        script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error('SVG PDF load failed'))};
+        document.head.appendChild(script);
+      }).catch(e=>{pdfVectorLoader=null;throw e});
+      return pdfVectorLoader;
+    }
+    const yieldPdf=()=>new Promise(resolve=>setTimeout(resolve,0));
+    async function pdfSvgImage(markup,w,h){
+      const url=URL.createObjectURL(new Blob([markup],{type:'image/svg+xml;charset=utf-8'}));
+      const canvas=document.createElement('canvas');
+      try{
+        const image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=url});
+        canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(image,0,0,w,h);
+        return canvas.toDataURL('image/png');
+      }finally{canvas.width=canvas.height=0;URL.revokeObjectURL(url)}
+    }
+    async function vectorPdfPage(list){
+      const markup=await exportSvgMarkup(list,1600,1000);
+      const svg=new DOMParser().parseFromString(markup,'image/svg+xml').documentElement;
+      if(svg.localName!=='svg')throw new Error('Invalid SVG');
+      // Keep strokes and shapes vector. Render text separately so Cyrillic and math
+      // symbols use the browser's fonts rather than jsPDF's limited standard fonts.
+      const host=document.createElement('div');
+      host.style.cssText='position:fixed;left:-100000px;top:0;pointer-events:none;';
+      const node=document.importNode(svg,true);host.appendChild(node);document.body.appendChild(host);
+      try{
+        for(const image of node.querySelectorAll('image')){
+          const href=image.getAttribute('href');
+          if(!href?.startsWith('data:'))throw new Error('Image unavailable for PDF');
+          image.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',href);
+        }
+        for(const t of Array.from(node.querySelectorAll('text'))){
+          if(!t.textContent.trim()){t.remove();continue}
+          const b=t.getBBox(),pad=3,x=b.x-pad,y=b.y-pad,w=b.width+2*pad,h=b.height+2*pad;
+          if(!Number.isFinite(w*h)||w<=0||h<=0)throw new Error('Invalid text bounds');
+          const scale=Math.min(4,4096/w,4096/h,Math.sqrt(4000000/(w*h)));
+          const sw=Math.max(1,Math.ceil(w*scale)),sh=Math.max(1,Math.ceil(h*scale));
+          const isolated=svgEl('svg',{xmlns:SVG,width:sw,height:sh,viewBox:[x,y,w,h].join(' ')});
+          const copy=t.cloneNode(true),style=getComputedStyle(t);
+          for(const k of ['font-family','font-size','font-weight','font-style','fill','stroke','text-anchor','dominant-baseline']){
+            const value=style.getPropertyValue(k);if(value)copy.setAttribute(k,value);
+          }
+          isolated.appendChild(copy);
+          const data=await pdfSvgImage(new XMLSerializer().serializeToString(isolated),sw,sh);
+          const image=svgEl('image',{x,y,width:w,height:h,href:data,preserveAspectRatio:'none'});
+          image.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',data);
+          t.replaceWith(image);
+          await yieldPdf();
+        }
+        // Omit decorative dotted grid in PDF for clean, compact documents.
+        node.querySelectorAll('rect[fill="url(#mrgrid320)"],defs').forEach(n=>n.remove());
+        return {node,dispose:()=>host.remove()};
+      }catch(e){host.remove();throw e}
+    }
     async function exportAllPdf(){
-      try{await save();const JsPDF=window.jspdf?.jsPDF;if(!JsPDF)throw new Error('Модуль PDF не загрузился. Обнови страницу и попробуй ещё раз.');status.textContent='Экспорт PDF…';const doc=new JsPDF({orientation:'landscape',unit:'pt',format:'a4'}),pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight();
-        for(let i=0;i<pages.length;i++){const pg=pages[i],list=pg.id===current.id?elements:(pg.elements||[]);const data=await pagePngData(list,1600,1000);if(i)doc.addPage('a4','landscape');const margin=24,ratio=Math.min((pw-margin*2)/1600,(ph-margin*2)/1000),dw=1600*ratio,dh=1000*ratio;doc.addImage(data,'PNG',(pw-dw)/2,(ph-dh)/2,dw,dh,undefined,'FAST')}
-        doc.save(localOnly?'mathroom-scratch-board.pdf':'mathroom-board.pdf');status.textContent=localOnly?'Черновик сохранён':'Сохранено';toast('Доска экспортирована в PDF')
-      }catch(e){fail(e)}
+      if(pdfExportBusy)return;
+      pdfExportBusy=true;
+      const button=root.querySelector('#exportAllPdf');if(button)button.disabled=true;
+      try{
+        await save();
+        const JsPDF=window.jspdf?.jsPDF;if(!JsPDF)throw new Error('Модуль PDF не загрузился. Обнови страницу и попробуй ещё раз.');
+        status.textContent='Экспорт PDF…';
+        const snapshot=pages.map(pg=>clone(pg.id===current.id?elements:(pg.elements||[])));
+        const makeDoc=()=>new JsPDF({orientation:'landscape',unit:'pt',format:'a4',compress:true});
+        let doc=makeDoc(),fallback=false;
+        const pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight(),margin=24,ratio=Math.min((pw-margin*2)/1600,(ph-margin*2)/1000),dw=1600*ratio,dh=1000*ratio,x=(pw-dw)/2,y=(ph-dh)/2;
+        try{
+          await loadPdfVector();
+          doc=makeDoc();
+          for(let i=0;i<snapshot.length;i++){
+            status.textContent='Экспорт PDF '+(i+1)+' / '+snapshot.length+'…';
+            if(i)doc.addPage('a4','landscape');
+            const prepared=await vectorPdfPage(snapshot[i]);
+            try{await doc.svg(prepared.node,{x,y,width:dw,height:dh})}finally{prepared.dispose()}
+            await yieldPdf();
+          }
+        }catch(e){
+          console.warn('[Mathroom] Vector PDF fallback',e);fallback=true;doc=makeDoc();
+          // Restart in a fresh document; never keep a partially rendered vector page.
+          const lowMemory=Number(navigator.deviceMemory)>0&&Number(navigator.deviceMemory)<=4;
+          const scale=lowMemory?2:3;
+          for(let i=0;i<snapshot.length;i++){
+            status.textContent='Экспорт PDF '+(i+1)+' / '+snapshot.length+'…';
+            if(i)doc.addPage('a4','landscape');
+            const markup=await exportSvgMarkup(snapshot[i],1600,1000);
+            const svg=new DOMParser().parseFromString(markup,'image/svg+xml').documentElement;
+            svg.setAttribute('width',1600*scale);svg.setAttribute('height',1000*scale);
+            const data=await pdfSvgImage(new XMLSerializer().serializeToString(svg),1600*scale,1000*scale);
+            doc.setFillColor(255,255,255);doc.rect(x,y,dw,dh,'F');
+            doc.addImage(data,'PNG',x,y,dw,dh,undefined,'FAST');await yieldPdf();
+          }
+        }
+        doc.save(localOnly?'mathroom-scratch-board.pdf':'mathroom-board.pdf');
+        status.textContent=localOnly?'Черновик сохранён':'Сохранено';
+        toast(fallback?'PDF сохранён в высоком разрешении (резервный режим)':'Доска экспортирована в PDF');
+      }catch(e){fail(e)}finally{pdfExportBusy=false;if(button)button.disabled=false}
     }
     function copySelected(){const ids=selectionList(),objs=ids.map(id=>elements.find(x=>x.id===id)).filter(Boolean);if(!objs.length){if(desktopTeacherReplica)toast('Сначала выберите объект на доске');return}clipboardElement=clone(objs);preferInternalClipboard=true;S.boardClipboard={items:clone(clipboardElement),preferInternal:true,copiedAt:Date.now(),studentId:String(studentId||'')};syncSelectionButtons();toast(objs.length>1?`${objs.length} объектов скопировано`:'Объект скопирован')}
     function pasteSelected(){if(!isTeacher&&classroomMode!=='open')return toast('Вставка доступна только в режиме «Всё»');if(!clipboardElement&&Array.isArray(S.boardClipboard?.items)&&S.boardClipboard.items.length)clipboardElement=clone(S.boardClipboard.items);if(!clipboardElement)return;const list=Array.isArray(clipboardElement)?clipboardElement:[clipboardElement];pushElementsHistory();const created=[];for(const src of list){const shifted=translated(src,32/camera.zoom,32/camera.zoom),o=freshOwnedObject(shifted);o.locked=false;elements.push(o);created.push(o.id)}setSelection(created);changed();setTool('select');toast(created.length>1?`${created.length} объектов вставлено`:'Объект вставлен')}
