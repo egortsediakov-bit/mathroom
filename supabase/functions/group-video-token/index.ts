@@ -156,7 +156,7 @@ Deno.serve(async(req)=>{
       return respond({ok:false,error:"room_capacity_misconfigured"},503,origin);
     }
     const token=new AccessToken(apiKey,apiSecret,{
-      identity,name:displayName,ttl:"10m",
+      identity,name:displayName,ttl:"2m",
     });
     token.addGrant({
       roomJoin:true,room,
