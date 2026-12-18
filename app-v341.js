@@ -3708,6 +3708,8 @@ async function openGroupParticipants(lesson){
   const {data:members,error}=await sb.from('lesson_participants').select('student_id').eq('lesson_id',lesson.id);
   if(error){fail(error);toast('Сначала примените миграцию групповых уроков v108');return}
   const selected=new Set((members||[]).map(x=>String(x.student_id)));
+  const GROUP_MAX_STUDENTS=7;
+  const GROUP_MAX_INVITEES=GROUP_MAX_STUDENTS-1; // primary student is already in lessons.student_id
   const choices=students.map(st=>`<label class="mr-qr-student" style="display:flex;align-items:center;gap:12px">
     <input type="checkbox" data-group-student="${esc(st.id)}" ${selected.has(String(st.id))?'checked':''}>
     <span style="flex:1"><b>${esc(st.name)}</b><small>${esc(String(st.grade))} класс</small></span>
@@ -3715,16 +3717,35 @@ async function openGroupParticipants(lesson){
     </label>`).join('');
   const m=modal(`<div class="mr-qr"><span class="koto-eyebrow">УЧАСТНИКИ УРОКА</span>
     <h2>Групповой урок</h2>
+    <p class="small" id="mrGroupCount" role="status" aria-live="polite">Учеников: ${selected.size+1} из ${GROUP_MAX_STUDENTS}</p>
     <p class="muted">Выберите учеников. Каждый подключится по своей личной ссылке, но увидит общую доску этого урока. Индивидуальные домашние задания и личные доски останутся приватными.</p>
     <div class="mr-qr-list" style="max-height:350px;overflow:auto">${choices||'<p class="muted">Добавьте учеников в разделе «Ученики».</p>'}</div>
     <p class="small muted">В этой предварительной версии совместная видеосвязь нескольких учеников ещё не включена. Доступна общая интерактивная доска.</p>
     <div class="actions"><button type="button" class="btn primary" id="mrGroupSave">Сохранить участников</button><button type="button" class="btn" id="mrGroupCancel">Отмена</button></div></div>`,'mr-qr-modal');
+  const checkboxes=[...m.querySelectorAll('[data-group-student]')];
+  const syncGroupCapacity=()=>{
+    const checked=checkboxes.filter(el=>el.checked).length;
+    const count=m.querySelector('#mrGroupCount');
+    if(count)count.textContent=`Учеников: ${checked+1} из ${GROUP_MAX_STUDENTS} (преподаватель + ученики)`;
+    for(const input of checkboxes){
+      const full=checked>=GROUP_MAX_INVITEES;
+      input.disabled=full&&!input.checked;
+      input.title=input.disabled?'В группе может быть не более 7 учеников':'';
+    }
+  };
+  checkboxes.forEach(input=>input.addEventListener('change',syncGroupCapacity));
+  syncGroupCapacity();
   m.querySelector('#mrGroupCancel').onclick=()=>m.remove();
-  m.querySelectorAll('[data-group-copy]').forEach(b=>b.onclick=async()=>{const st=students.find(x=>x.id===b.dataset.groupCopy);if(st){await copyText(studentLink(st));toast('Личная ссылка скопирована')}});
+  m.querySelectorAll('[data-group-copy]').forEach(b=>b.onclick=async e=>{
+    e.preventDefault();e.stopPropagation();
+    const st=students.find(x=>x.id===b.dataset.groupCopy);
+    if(st){await copyText(studentLink(st));toast('Личная ссылка скопирована')}
+  });
   m.querySelector('#mrGroupSave').onclick=async()=>{
     const btn=m.querySelector('#mrGroupSave');btn.disabled=true;
     try{
       const wanted=new Set([...m.querySelectorAll('[data-group-student]:checked')].map(x=>String(x.dataset.groupStudent)));
+      if(wanted.size>GROUP_MAX_INVITEES)throw new Error('group_lesson_capacity_exceeded');
       const adding=[...wanted].filter(id=>!selected.has(id));
       const removing=[...selected].filter(id=>!wanted.has(id));
       if(adding.length){const {error}=await sb.from('lesson_participants').insert(adding.map(student_id=>({lesson_id:lesson.id,student_id})));if(error)throw error}
@@ -3738,7 +3759,11 @@ async function openGroupParticipants(lesson){
       }
       m.remove();toast(isGroup?'Участники сохранены · отправьте им личные ссылки':'Групповой режим выключен');
       await renderLesson();
-    }catch(e){fail(e);btn.disabled=false}
+    }catch(e){
+      if(String(e?.message||'').includes('group_lesson_capacity_exceeded'))toast('На уроке может быть не более 7 учеников');
+      else fail(e);
+      btn.disabled=false;
+    }
   };
 }
 async function renderLesson(){
