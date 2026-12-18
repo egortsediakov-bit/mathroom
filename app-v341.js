@@ -170,10 +170,12 @@ async function loadTeacher(){
     sb.from('homeworks').select('*,students(name,grade),topics(title)').order('created_at',{ascending:false}),
     sb.from('tests').select('*,students(name,grade),topics(title)').order('created_at',{ascending:false}),
     Promise.resolve({data:[]}),
-    sb.from('shared_materials').select('*').order('created_at',{ascending:false})
+    sb.from('shared_materials').select('*').order('created_at',{ascending:false}),
+    sb.from('mathroom_groups').select('*').order('name'),
+    sb.from('mathroom_group_members').select('*').order('joined_at')
   ]);
   const err=reqs.find(x=>x.error)?.error;if(err)throw err;
-  [S.students,S.topics,S.exercises,S.lessons,S.homeworks,S.tests,S.versions,S.sharedMaterials]=reqs.map(x=>x.data||[]);
+  [S.students,S.topics,S.exercises,S.lessons,S.homeworks,S.tests,S.versions,S.sharedMaterials,S.groups,S.groupMembers]=reqs.map(x=>x.data||[]);
   // PostgREST may cap a query at 1000 rows; load the complete personal bank.
   // Otherwise the topic lookup displays "? кл." even for imported tasks.
   const loadFullPersonalTable=async(table,firstPage)=>{
@@ -602,7 +604,7 @@ function renderAuth(){
   };
 }
 
-const nav=[['dashboard','Главная'],['schedule','Расписание'],['students','Ученики'],['topics','Темы'],['textbooks','Библиотека'],['bank','Банк задач'],['assignments','Задания'],['history','История'],['scratch','Черновик']];
+const nav=[['dashboard','Главная'],['schedule','Расписание'],['students','Ученики'],['groups','Группы'],['topics','Темы'],['textbooks','Библиотека'],['bank','Банк задач'],['assignments','Задания'],['history','История'],['scratch','Черновик']];
 function shell(content,title,sub='',topActions=''){
   const workspace=['scratch','board','lesson'].includes(S.view);
   return `<div class="layout auto-sidebar ${workspace?'workspace-mode':''} view-${S.view}"><aside class="sidebar" aria-label="Главное меню"><div class="brand">Mathroom <span class="cloud-badge">☁ cloud</span></div><nav class="nav">${nav.map(([id,n])=>`<button data-nav="${id}" class="${S.view===id?'active':''}">${n}</button>`).join('')}</nav><div class="sidebar-footer"><button class="btn ghost sm sidebar-help" id="sidebarHelp" type="button">? Справка</button><button class="btn ghost sm" id="logout">Выйти</button></div></aside><main class="content"><div class="topbar"><div><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div>${topActions||''}</div>${content}</main></div>`;
@@ -636,6 +638,7 @@ function renderTeacher(){
   cleanupAll();
   if(S.view!=='lesson')rememberTeacherView(S.view);
   if(S.view==='students')return renderStudents();
+  if(S.view==='groups')return window.MathroomGroups?.render({shell,bindShell,loadTeacher,renderTeacher})||renderStudents();
   if(S.view==='profile')return renderStudentProfile(S.selectedStudent);
   if(S.view==='topics')return S.topic?renderTopic():renderTopics();
   if(S.view==='textbooks')return renderTextbooks();
@@ -799,13 +802,14 @@ function quickRoomInviteModal(st){
   return m;
 }
 function openQuickRoom(){
+  const activeGroups=(S.groups||[]).filter(g=>g.active!==false&&(S.groupMembers||[]).some(m=>m.group_id===g.id));
   const students=(S.students||[]).filter(x=>x.active!==false).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ru'));
   const row=s=>`<label class="mr-qr-student" data-qr-name="${esc(String(s.name||'').toLowerCase())}"><input type="radio" name="mrQrStudent" value="${esc(s.id)}"><span class="mr-qr-avatar">${esc(String(s.name||'У').trim().charAt(0).toUpperCase())}</span><span><b>${esc(s.name||'Ученик')}</b><small>${s.grade?esc(s.grade)+' класс':''}${s.group_name?' · '+esc(s.group_name):''}</small></span></label>`;
   const m=modal(`<form class="mr-qr" id="mrQrForm">
     <span class="koto-eyebrow">БЫСТРАЯ КОМНАТА</span>
     <h2>Новый урок прямо сейчас</h2>
     <p class="muted">Без темы и расписания: выберите ученика — откроется общая доска, а ссылку для ученика вы сразу сможете отправить.</p>
-    <div class="mr-qr-tabs" role="tablist"><button type="button" class="active" data-qr-tab="existing">Мой ученик</button><button type="button" data-qr-tab="new">Новый ученик</button></div>
+    <div class="mr-qr-tabs" role="tablist"><button type="button" class="active" data-qr-tab="existing">Мой ученик</button><button type="button" data-qr-tab="new">Новый ученик</button><button type="button" data-qr-tab="group">Группа</button></div>
     <div data-qr-pane="existing">
       ${students.length?`<input class="mr-qr-search" id="mrQrSearch" placeholder="Поиск по имени" autocomplete="off"><div class="mr-qr-list">${students.map(row).join('')}</div>`:`<p class="muted">Учеников пока нет — добавьте нового во вкладке «Новый ученик».</p>`}
     </div>
@@ -814,6 +818,7 @@ function openQuickRoom(){
       <div class="field"><label>Класс</label><select id="mrQrGrade">${Array.from({length:11},(_,i)=>`<option value="${i+1}" ${i+1===7?'selected':''}>${i+1} класс</option>`).join('')}</select></div>
       <p class="small muted">Ученик появится в разделе «Ученики» с постоянной личной ссылкой.</p>
     </div>
+    <div data-qr-pane="group" hidden><p class="small muted">Выберите постоянную группу. Все ученики подключатся к одному занятию по своим личным ссылкам.</p>${activeGroups.length?`<div class="mr-qr-list">${activeGroups.map(g=>`<label class="mr-qr-student"><input type="radio" name="mrQrGroup" value="${esc(g.id)}"><span class="mr-qr-avatar">Г</span><span><b>${esc(g.name)}</b><small>${(S.groupMembers||[]).filter(m=>m.group_id===g.id).length} из 7 учеников · ${g.grade} класс</small></span></label>`).join('')}</div>`:'<p class="muted">Групп с учениками пока нет. Создайте группу в разделе «Группы».</p>'}</div>
     <div class="actions"><button class="btn primary" type="submit" id="mrQrCreate">Создать комнату</button><button class="btn" type="button" id="mrQrCancel">Отмена</button></div>
   </form>`,'mr-qr-modal');
   let tab=students.length?'existing':'new';
@@ -825,6 +830,14 @@ function openQuickRoom(){
   m.querySelector('#mrQrForm').onsubmit=async e=>{
     e.preventDefault();
     const btn=m.querySelector('#mrQrCreate');
+    if(tab==='group'){
+      const gid=m.querySelector('input[name="mrQrGroup"]:checked')?.value;
+      if(!gid)return toast('Выберите группу');
+      btn.disabled=true;btn.textContent='Создаём групповой урок…';
+      try{await window.MathroomGroups.startQuickGroup(gid);m.remove()}
+      catch(err){fail(err);btn.disabled=false;btn.textContent='Создать комнату'}
+      return;
+    }
     let st=null;
     if(tab==='existing'){
       const id=m.querySelector('input[name="mrQrStudent"]:checked')?.value;
@@ -966,12 +979,12 @@ function renderStudents(){
     <div class="mr-students-directory">
       <section class="mr-students-commandbar">
         <label class="mr-students-search"><span aria-hidden="true">⌕</span><input id="studentDirectorySearch" type="search" autocomplete="off" placeholder="Поиск по имени, классу или группе..."><kbd>Ctrl K</kbd></label>
-        <button class="btn primary mr-students-add" id="addStudentDirectory">+&nbsp;&nbsp;Добавить ученика</button>
+        <button class="btn" type="button" id="mrStudentsOpenGroups">Группы (${(S.groups||[]).filter(g=>g.active!==false).length})</button><button class="btn primary mr-students-add" id="addStudentDirectory">+&nbsp;&nbsp;Добавить ученика</button>
       </section>
       <section class="mr-students-overview">
         <div class="mr-student-stat"><span class="icon people">${studentStatIcon('people')}</span><div><b>${all.length}</b><small>Всего учеников</small></div></div>
         <div class="mr-student-stat"><span class="icon class">${studentStatIcon('class')}</span><div><b>${classes.length}</b><small>Классов</small></div></div>
-        <div class="mr-student-stat"><span class="icon group">${studentStatIcon('group')}</span><div><b>${namedGroups.length}</b><small>Групп</small></div></div>
+        <div class="mr-student-stat"><span class="icon group">${studentStatIcon('group')}</span><div><b>${(S.groups||[]).filter(g=>g.active!==false).length}</b><small>Учебных групп</small></div></div>
         <div class="mr-student-stat"><span class="icon active">${studentStatIcon('active')}</span><div><b>${activePct}%</b><small>Активных</small></div></div>
         <div class="mr-student-filters mr-student-filters-v5">
           ${filterControlHtml('studentGradeFilter','grade','Класс',classFilterRows)}
@@ -991,6 +1004,7 @@ function renderStudents(){
 
   app.innerHTML=shell(content,'Ученики','Управляйте учениками, классами, группами и доступами к Mathroom');
   bindShell();
+  document.getElementById('mrStudentsOpenGroups')?.addEventListener('click',()=>{S.view='groups';renderTeacher()});
 
   const search=document.getElementById('studentDirectorySearch');
   const gradeFilter=document.getElementById('studentGradeFilter');
@@ -1061,7 +1075,7 @@ function renderStudents(){
         <div class="field"><label>Имя</label><input id="sdName" required autocomplete="off" value="${st?esc(st.name):''}" placeholder="Иван Петров"></div>
         <div class="grid cols2">
           <div class="field"><label>Класс</label><select id="sdGrade">${Array.from({length:11},(_,i)=>`<option value="${i+1}" ${Number(st?.grade)===i+1?'selected':''}>${i+1} класс</option>`).join('')}</select></div>
-          <div class="field"><label>Группа</label><input id="sdGroup" list="studentGroupNames" value="${st?esc(st.group_name||''):''}" placeholder="Например, ОГЭ или Олимпиада"><datalist id="studentGroupNames">${groupOptions.map(g=>`<option value="${esc(g)}"></option>`).join('')}</datalist></div>
+          <div class="field"><label>Метка группы (старый формат)</label><input id="sdGroup" list="studentGroupNames" value="${st?esc(st.group_name||''):''}" placeholder="Например, ОГЭ или Олимпиада"><datalist id="studentGroupNames">${groupOptions.map(g=>`<option value="${esc(g)}"></option>`).join('')}</datalist></div>
         </div>
         ${st?`<div class="field"><label>Статус</label><select id="sdActive"><option value="1" ${st.active!==false?'selected':''}>Активный ученик</option><option value="0" ${st.active===false?'selected':''}>Неактивный</option></select></div>`:''}
         <div class="actions"><button class="btn primary" type="submit">${st?'Сохранить':'Добавить ученика'}</button><button class="btn" type="button" id="studentDirectoryCancel">Отмена</button></div>
