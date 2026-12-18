@@ -85,6 +85,14 @@ begin
     raise exception 'too_many_group_slots' using errcode='23514';
   end if;
 
+  -- Do not silently duplicate a group when CRM changes its teacher.
+  if exists (
+    select 1 from public.mathroom_groups
+    where crm_external_id=v_crm_group and teacher_id<>v_teacher
+  ) then
+    raise exception 'crm_group_teacher_transfer_requires_manual_review'
+      using errcode='23514';
+  end if;
   -- CRM's stable group ID is authoritative. Never match groups by name.
   select id into v_group from public.mathroom_groups
     where teacher_id=v_teacher and crm_external_id=v_crm_group for update;
