@@ -9,7 +9,7 @@
   const {sb,S,esc}=MR;
   const SDK_URL="https://cdnjs.cloudflare.com/ajax/libs/livekit-client/2.26.2/livekit-client.umd.js";
   let sdkPromise=null,room=null,panel=null,connectedKey="",lastContextKey="",pending=false,joinEpoch=0;
-  let micOn=false,camOn=false,collapsed=false,displayName="Вы";
+  let micOn=false,camOn=false,collapsed=true,displayName="Вы";
 
   function ctx(){
     if(S.view==='lesson'&&S.activeLesson?.is_group&&S.user)
