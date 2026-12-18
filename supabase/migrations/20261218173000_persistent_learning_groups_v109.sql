@@ -199,7 +199,7 @@ begin
     ) returning id into v_lesson_id;
     insert into public.lesson_participants(lesson_id,student_id)
       select v_lesson_id,student_id
-      from unnest(v_student_ids[2:array_length(v_student_ids,1)]) as student_id;
+      from unnest(v_student_ids[2:array_length(v_student_ids,1)]) as invited(student_id);
     v_created:=array_append(v_created,v_lesson_id);
   end loop;
   return jsonb_build_object(
