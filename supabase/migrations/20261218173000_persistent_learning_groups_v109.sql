@@ -268,7 +268,11 @@ begin
       where id=v_id and teacher_id=auth.uid();
   end if;
   insert into public.mathroom_group_members(group_id,student_id)
-    select v_id,student_id from unnest(v_ids) as u(student_id)
+    select v_id,u.student_id from unnest(v_ids) as u(student_id)
+    where not exists (
+      select 1 from public.mathroom_group_members existing
+      where existing.group_id=v_id and existing.student_id=u.student_id
+    )
     on conflict(group_id,student_id) do nothing;
   return v_id;
 end;
