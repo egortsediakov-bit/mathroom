@@ -3764,7 +3764,8 @@ async function openGroupParticipants(lesson){
       const removing=[...selected].filter(id=>!wanted.has(id));
       if(adding.length){const {error}=await sb.from('lesson_participants').insert(adding.map(student_id=>({lesson_id:lesson.id,student_id})));if(error)throw error}
       if(removing.length){const {error}=await sb.from('lesson_participants').delete().eq('lesson_id',lesson.id).in('student_id',removing);if(error)throw error}
-      const isGroup=wanted.size>0;
+      // A permanent group lesson remains a group even when only one pupil remains.
+      const isGroup=!!lesson.group_id||wanted.size>0;
       if(!!lesson.is_group!==isGroup){
         const {data,error}=await sb.from('lessons').update({is_group:isGroup}).eq('id',lesson.id).select('*,students(name,grade),topics(title)').single();
         if(error)throw error;
