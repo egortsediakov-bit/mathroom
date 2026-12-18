@@ -4,6 +4,13 @@
  */
 (() => {
   'use strict';
+  // This script may be deployed to the existing Mathroom domain, but the
+  // group-video UI is invisible unless the link opts into the pilot.
+  // Example for teacher: ?group_video_pilot=1
+  // Example for a pupil: ?access=<personal-token>&group_video_pilot=1
+  // This is a UI gate, NOT authorization: the server independently checks
+  // the authorized pilot lesson IDs and student/teacher identity.
+  if(new URLSearchParams(window.location.search).get('group_video_pilot')!=='1')return;
   const MR=window.MR;
   if(!MR?.sb)return;
   const {sb,S,esc}=MR;
