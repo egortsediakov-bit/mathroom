@@ -38,7 +38,7 @@
   }
   function sameDay(a,b){return a&&b&&a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate()}
   function clock(v){return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
-  function studentName(l){return l.students?.name||S.students?.find(x=>String(x.id)===String(l.student_id))?.name||'Ученик'}
+  function studentName(l){return (l.is_group&&l.group_id?S.groups?.find(g=>String(g.id)===String(l.group_id))?.name:'')||l.students?.name||S.students?.find(x=>String(x.id)===String(l.student_id))?.name||'Ученик'}
   function topicName(l){return l.topics?.title||S.topics?.find(x=>String(x.id)===String(l.topic_id))?.title||'Без темы'}
   function studentFor(l){return S.students?.find(x=>String(x.id)===String(l.student_id))||null}
   function statusMeta(l){
@@ -431,6 +431,8 @@
     const form=create.querySelector('#mrScheduleCreate');if(!form)return;
     create.classList.add('mr-sch48-create-panel','mr-sch48-create-v3');
 
+    const kindField=form.querySelector('#mrScLessonKind')?.closest('.field');
+    const groupField=form.querySelector('#mrScGroup')?.closest('.field');
     const studentField=form.querySelector('#mrScStudent')?.closest('.field');
     const topicField=form.querySelector('#mrScTopic')?.closest('.field');
     const whenField=form.querySelector('#mrScWhen')?.closest('.field');
@@ -473,8 +475,10 @@
     details.append(rowTop,rowMid,rowBottom);
 
     const studentPanel=document.createElement('div');studentPanel.className='mr-sch48-create-student-panel';
-    studentPanel.innerHTML=`<div class="mr-sch48-create-panel-title"><span>${icon('people')}</span><div><b>Кому занятие?</b><small>Найди ученика по имени, классу или группе</small></div></div>`;
+    studentPanel.innerHTML=`<div class="mr-sch48-create-panel-title"><span>${icon('people')}</span><div><b>Кому занятие?</b><small>Выберите индивидуальный или групповой формат</small></div></div>`;
+    if(kindField)studentPanel.append(kindField);
     studentPanel.append(studentField);
+    if(groupField)studentPanel.append(groupField);
 
     const body=document.createElement('div');body.className='mr-sch48-create-body';
     body.append(studentPanel,details);
