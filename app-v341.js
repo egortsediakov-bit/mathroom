@@ -638,7 +638,7 @@ function renderTeacher(){
   cleanupAll();
   if(S.view!=='lesson')rememberTeacherView(S.view);
   if(S.view==='students')return renderStudents();
-  if(S.view==='groups')return window.MathroomGroups?.render({shell,bindShell,loadTeacher,renderTeacher})||renderStudents();
+  if(S.view==='groups'){if(window.MathroomGroups?.render)return window.MathroomGroups.render({shell,bindShell,loadTeacher,renderTeacher});return renderStudents()}
   if(S.view==='profile')return renderStudentProfile(S.selectedStudent);
   if(S.view==='topics')return S.topic?renderTopic():renderTopics();
   if(S.view==='textbooks')return renderTextbooks();
