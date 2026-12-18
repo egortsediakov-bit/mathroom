@@ -7575,7 +7575,7 @@
     if (l.rescheduled_from && Math.abs(new Date(l.rescheduled_from)-new Date(l.scheduled_at))>60000) return ['Перенесён','warn'];
     return ['Запланирован',''];
   }
-  function lessonStudentName(l) { return l.students?.name || S.students.find(x=>x.id===l.student_id)?.name || 'Ученик'; }
+  function lessonStudentName(l) { return (l.is_group&&l.group_id ? S.groups?.find(g=>g.id===l.group_id)?.name : '') || l.students?.name || S.students.find(x=>x.id===l.student_id)?.name || 'Ученик'; }
   function lessonTopicName(l) { return l.topics?.title || S.topics.find(x=>x.id===l.topic_id)?.title || 'Без темы'; }
   function scheduleRuleFor(l){ return l?.recurrence_series_id ? scheduleRuleMap.get(l.recurrence_series_id) || null : null; }
   function isInfiniteSeries(l){ return !!scheduleRuleFor(l); }
@@ -7701,15 +7701,34 @@
     root.querySelector('#mrWeekNext').onclick=()=>{const d=startOfLocalWeek(scheduleWeekCursor||new Date());d.setDate(d.getDate()+7);scheduleWeekCursor=d;renderEnhancedSchedule(root)};
     root.querySelector('#mrScheduleStudentFilter').onchange=e=>{scheduleStudentFilter=e.target.value;renderEnhancedSchedule(root)};
     root.querySelector('#mrWeekTemplates')&&(root.querySelector('#mrWeekTemplates').onclick=openWeekTemplates);
+    const kindSelect=root.querySelector('#mrScLessonKind');
+    const studentField=root.querySelector('#mrScStudent')?.closest('.field');
+    const groupField=root.querySelector('#mrScGroup')?.closest('.field');
+    const syncLessonKind=()=>{const group=kindSelect?.value==='group';if(studentField)studentField.style.display=group?'none':'';if(groupField)groupField.style.display=group?'':'none'};
+    kindSelect?.addEventListener('change',syncLessonKind);syncLessonKind();
+    root.querySelector('#mrScManageGroups')?.addEventListener('click',()=>document.querySelector('[data-nav="groups"]')?.click());
     root.querySelector('#mrScheduleCreate').onsubmit=async e=>{
       e.preventDefault();
+      const kind=root.querySelector('#mrScLessonKind')?.value||'individual';
+      const groupId=root.querySelector('#mrScGroup')?.value||'';
       const student=root.querySelector('#mrScStudent').value, topic=root.querySelector('#mrScTopic').value, when=root.querySelector('#mrScWhen').value;
       const duration=Math.max(15,Number(root.querySelector('#mrScDuration').value||60));
       const repeatValue=root.querySelector('#mrScRepeat').value;
       const interval=Math.max(1,Number(root.querySelector('#mrScInterval').value||1));
-      if(!student||!topic||!when)return toast('Выбери ученика, тему и время');
+      if((kind==='group'&&!groupId)||!topic||!when||(kind!=='group'&&!student))return toast('Выберите ученика или группу, тему и время');
       const first=new Date(when);if(Number.isNaN(first.getTime()))return toast('Проверь дату и время');
       try{
+        if(kind==='group'){
+          if(repeatValue==='forever')return toast('Бессрочное повторение групп пока не поддерживается. Выберите количество занятий.');
+          const count=Math.max(1,Number(repeatValue||1));
+          const {data,error}=await sb.rpc('mathroom_create_group_lessons',{
+            p_group_id:groupId,p_topic_id:topic,p_scheduled_at:first.toISOString(),
+            p_duration_minutes:duration,p_repeat_count:count,p_interval_weeks:interval,p_start_now:false
+          });
+          if(error)throw error;
+          await rerenderScheduleFromServer(count>1?`Создано ${data?.lesson_ids?.length||count} групповых занятий`:'Групповой урок добавлен');
+          return;
+        }
         if(repeatValue==='forever'){
           const {error}=await sb.from('lesson_recurrence_rules').insert({
             teacher_id:S.user.id,student_id:student,topic_id:topic,starts_at:first.toISOString(),duration_minutes:duration,interval_weeks:interval,active:true
@@ -7757,11 +7776,12 @@
     const preTopic=String(pre.topicId||'');
     const studentFilterOpts=S.students.map(x=>`<option value="${x.id}" ${scheduleStudentFilter===x.id?'selected':''}>${esc(x.name)} · ${x.grade} кл.</option>`).join('');
     const createStudentOpts=S.students.map(x=>`<option value="${x.id}" ${String(x.id)===preStudent?'selected':''}>${esc(x.name)} · ${x.grade} кл.</option>`).join('');
+    const groupCreateOpts=(S.groups||[]).filter(g=>g.active!==false&&(S.groupMembers||[]).some(m=>m.group_id===g.id)).map(g=>`<option value="${esc(g.id)}">${esc(g.name)} · ${esc(g.grade)} кл. · ${(S.groupMembers||[]).filter(m=>m.group_id===g.id).length} уч.</option>`).join('');
     const topicOpts=S.topics.map(x=>`<option value="${x.id}" ${String(x.id)===preTopic?'selected':''}>${x.grade} кл. · ${esc(x.title)}</option>`).join('');
     root.innerHTML=`<div class="mr-schedule-toolbar card"><div><h2>Неделя</h2><p class="muted">${esc(scheduleWeekTitle(start))}</p></div><div class="actions"><button class="btn sm" id="mrWeekPrev">←</button><button class="btn sm" id="mrWeekToday">Сегодня</button><button class="btn sm" id="mrWeekNext">→</button><button class="btn sm" id="mrWeekTemplates">▦ Шаблоны недели</button></div></div>
       <div class="grid cols4 mr-schedule-metrics"><div class="card"><div class="muted">Занятий</div><div class="metric">${weekAll.length}</div></div><div class="card"><div class="muted">Нагрузка</div><div class="metric">${(totalMins/60).toFixed(totalMins%60?1:0)} ч</div></div><div class="card"><div class="muted">Переносов</div><div class="metric">${moved}</div></div><div class="card"><div class="muted">Бессрочных серий</div><div class="metric">${activeRules}</div></div></div>
       <div class="card mr-week-load-card"><div class="mr-card-head"><div><h2>Загрузка недели</h2><p class="small muted">Удалённые занятия исчезают полностью из расписания.</p></div><div class="actions"><select id="mrScheduleStudentFilter"><option value="all">Все ученики</option>${studentFilterOpts}</select></div></div>${scheduleLoadHtml(weekAll,days)}</div>
-      <div class="card mr-schedule-create"><div class="mr-card-head"><div><h2>Добавить занятие</h2><p class="small muted">Можно создать одно занятие, конечную серию или расписание «каждую неделю, пока не остановлю».</p></div></div><form id="mrScheduleCreate" class="mr-schedule-form"><div class="field"><label>Ученик</label><select id="mrScStudent">${createStudentOpts}</select></div><div class="field"><label>Тема</label><select id="mrScTopic">${topicOpts}</select></div><div class="field"><label>Дата и время</label><input id="mrScWhen" type="datetime-local" required></div><div class="field"><label>Минут</label><input id="mrScDuration" type="number" min="15" step="5" value="60"></div><div class="field"><label>Повтор</label><select id="mrScRepeat"><option value="1">Один урок</option><option value="4">4 занятия</option><option value="8">8 занятий</option><option value="12">12 занятий</option><option value="16">16 занятий</option><option value="forever">Каждую неделю, пока не остановлю</option></select></div><div class="field"><label>Каждые</label><select id="mrScInterval"><option value="1">1 неделю</option><option value="2">2 недели</option></select></div><button class="btn primary">Добавить</button></form></div>
+      <div class="card mr-schedule-create"><div class="mr-card-head"><div><h2>Добавить занятие</h2><p class="small muted">Можно создать одно занятие, конечную серию или расписание «каждую неделю, пока не остановлю».</p></div></div><form id="mrScheduleCreate" class="mr-schedule-form"><div class="field mr-sc-lesson-kind"><label>Тип занятия</label><select id="mrScLessonKind"><option value="individual">Индивидуальный</option><option value="group">Групповой</option></select></div><div class="field"><label>Ученик</label><select id="mrScStudent">${createStudentOpts}</select></div><div class="field mr-sc-group-field" style="display:none"><label>Учебная группа</label><select id="mrScGroup"><option value="">Выберите группу</option>${groupCreateOpts}</select><small class="muted">До 7 учеников. Состав берётся из раздела «Группы». Для групп доступны разовые уроки и конечные серии.</small><button type="button" class="btn sm" id="mrScManageGroups">Управлять группами</button></div><div class="field"><label>Тема</label><select id="mrScTopic">${topicOpts}</select></div><div class="field"><label>Дата и время</label><input id="mrScWhen" type="datetime-local" required></div><div class="field"><label>Минут</label><input id="mrScDuration" type="number" min="15" step="5" value="60"></div><div class="field"><label>Повтор</label><select id="mrScRepeat"><option value="1">Один урок</option><option value="4">4 занятия</option><option value="8">8 занятий</option><option value="12">12 занятий</option><option value="16">16 занятий</option><option value="forever">Каждую неделю, пока не остановлю</option></select></div><div class="field"><label>Каждые</label><select id="mrScInterval"><option value="1">1 неделю</option><option value="2">2 недели</option></select></div><button class="btn primary">Добавить</button></form></div>
       <div class="mr-calendar-week">${days.map(day=>{const dayItems=filtered.filter(l=>sameLocalDay(new Date(l.scheduled_at),day));const today=sameLocalDay(day,new Date());return `<section class="mr-calendar-day ${today?'today':''}" data-cal-day="${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}"><header><span>${day.toLocaleDateString('ru-RU',{weekday:'short'})}</span><b>${day.getDate()}</b><small>${day.toLocaleDateString('ru-RU',{month:'short'})}</small></header><div class="mr-calendar-day-body">${dayItems.length?dayItems.map(scheduleCardHtml).join(''):'<div class="mr-calendar-empty">Нет уроков</div>'}</div></section>`}).join('')}</div>
       <div class="small muted mr-schedule-tip">На компьютере запланированный урок можно перетащить на другой день. Бессрочная серия хранится как правило и автоматически создаёт будущие уроки; остановить её можно через «Удалить».</div>`;
     bindEnhancedSchedule(root);
