@@ -98,6 +98,11 @@ begin
       v_active,v_crm_group
     ) returning id into v_group;
   else
+    -- Previous members of a different grade must be removed before updating
+    -- the group grade, since v109 correctly guards incompatible members.
+    delete from public.mathroom_group_members gm
+      using public.students s
+      where gm.group_id=v_group and s.id=gm.student_id and s.grade<>v_grade;
     update public.mathroom_groups set
       name=v_name,grade=v_grade,
       program=left(coalesce(p_group->>'program',''),200),
