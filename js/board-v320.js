@@ -912,7 +912,7 @@
     let snapEnabled=true,laserPoint=null,remoteLaser=null,tempMarks=[],remoteTempMarks=[],focusRect=null,remoteFocusRect=null,focusDraft=null,eraserPoint=null,eraserDown=false,eraserTrail=[],boardFocused=false,compassDraft=null,solidPlanePick=null,remoteCursor=null,lastCursorSent=0,lastViewSent=0,classroomMode=options.permissionMode||(!isTeacher&&options.lessonId?'view':'open'),followTeacher=options.followTeacher!==false;
 
     const actorRole=isTeacher?'teacher':'student';
-    const actorId=String(isTeacher?(S.user?.id||'teacher'):(studentId||S.user?.id||'student'));
+    const actorId=String(isTeacher?(S.user?.id||'teacher'):(options.actorStudentId||studentId||S.user?.id||'student'));
     const actorKey=`${actorRole}:${actorId}`;
     const boardScopeKey=lessonId?`lesson.${lessonId}`:'student';
     const collabQueueKey=`mathroom.board.pendingOps.${studentId||'local'}.${boardScopeKey}.${S.user?.id||actorId}`;
