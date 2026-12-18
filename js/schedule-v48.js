@@ -213,8 +213,8 @@
     return `<article class="mr-sch48-day-row ${status}" data-v48-row="${esc(id)}">
       <div class="mr-sch48-row-time"><b>${clock(l.scheduled_at)}</b><span>${Number(l.duration_minutes||60)} мин</span></div>
       <div class="mr-sch48-row-line"><i></i></div>
-      <div class="mr-sch48-row-main"><span class="mr-sch48-row-icon">${icon(st?.group_name?'people':'book')}</span><div><strong>${esc(studentName(l))}</strong><small>${esc(topicName(l))}</small><em class="mr-sch48-status ${status}">${esc(label)}</em></div></div>
-      <div class="mr-sch48-row-meta"><b>${st?.grade?esc(st.grade)+' класс':'Индивидуально'}</b><small>${l.recurrence_series_id?'Повторяющееся занятие':'Индивидуальный урок'}</small></div>
+      <div class="mr-sch48-row-main"><span class="mr-sch48-row-icon">${icon(l.is_group?'people':'book')}</span><div><strong>${esc(studentName(l))}</strong><small>${esc(topicName(l))}</small><em class="mr-sch48-status ${status}">${esc(label)}</em></div></div>
+      <div class="mr-sch48-row-meta"><b>${st?.grade?esc(st.grade)+' класс':'Индивидуально'}</b><small>${l.is_group?'Групповой урок':l.recurrence_series_id?'Повторяющееся занятие':'Индивидуальный урок'}</small></div>
       <div class="mr-sch48-row-actions">${canMove?`<button class="ghost" data-v48-proxy="[data-cal-move='${esc(id)}']">Перенести</button>`:''}${canStart?`<button class="primary" data-v48-proxy="[data-cal-start='${esc(id)}']">${l.status==='in_progress'?'Продолжить':'Начать'}</button>`:''}${canDelete?`<button class="more" data-v48-proxy="[data-cal-delete='${esc(id)}']" title="Удалить">•••</button>`:''}</div>
     </article>`;
   }
