@@ -8626,8 +8626,10 @@
     if(!S.access||!S.student||studentLessonWatchBusy)return;
     studentLessonWatchBusy=true;
     try{
-      const {data,error}=await sb.rpc('get_my_lessons');if(error)return;
-      const rows=Array.isArray(data)?data:[];
+      const [{data,error},{data:groupRows}]=await Promise.all([sb.rpc('get_my_lessons'),sb.rpc('mathroom_my_group_lessons')]);if(error)return;
+      const merged=new Map((Array.isArray(data)?data:[]).map(x=>[String(x.id),x]));
+      for(const row of (Array.isArray(groupRows)?groupRows:[]))merged.set(String(row.id),{...(merged.get(String(row.id))||{}),...row,is_group:true});
+      const rows=[...merged.values()];
       const active=rows.find(x=>x.status==='in_progress')||null;
       const now=Date.now();
       const gate=active?null:rows
