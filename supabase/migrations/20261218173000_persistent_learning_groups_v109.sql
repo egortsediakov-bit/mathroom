@@ -212,4 +212,68 @@ $$;
 revoke all on function public.mathroom_create_group_lessons(uuid,uuid,timestamptz,integer,integer,integer,boolean) from public;
 grant execute on function public.mathroom_create_group_lessons(uuid,uuid,timestamptz,integer,integer,integer,boolean) to authenticated;
 
+
+-- Save a complete group roster in one transaction, without partial
+-- removal/addition if a later validation or constraint fails.
+create or replace function public.mathroom_save_group(
+  p_group_id uuid,
+  p_name text,
+  p_grade integer,
+  p_program text,
+  p_notes text,
+  p_member_ids uuid[]
+) returns uuid
+language plpgsql security definer
+set search_path=public,pg_temp
+as $$
+declare
+  v_id uuid;
+  v_ids uuid[] := coalesce(p_member_ids,array[]::uuid[]);
+  v_count int;
+  v_valid int;
+begin
+  if auth.uid() is null then raise exception 'authentication_required';end if;
+  if char_length(btrim(coalesce(p_name,''))) not between 1 and 120 then
+    raise exception 'invalid_group_name' using errcode='23514';
+  end if;
+  if p_grade not between 1 and 11 then
+    raise exception 'invalid_group_grade' using errcode='23514';
+  end if;
+  v_count:=coalesce(array_length(v_ids,1),0);
+  if v_count>7 then
+    raise exception 'mathroom_group_capacity_exceeded' using errcode='23514';
+  end if;
+  if (select count(distinct student_id) from unnest(v_ids) as u(student_id))<>v_count then
+    raise exception 'duplicate_group_student' using errcode='23514';
+  end if;
+  select count(*) into v_valid from public.students s
+    where s.id=any(v_ids) and s.teacher_id=auth.uid()
+      and s.grade=p_grade and s.active=true;
+  if v_valid<>v_count then
+    raise exception 'group_students_must_be_active_same_grade_teacher' using errcode='23514';
+  end if;
+  if p_group_id is null then
+    insert into public.mathroom_groups(teacher_id,name,grade,program,notes)
+    values(auth.uid(),btrim(p_name),p_grade,coalesce(p_program,''),coalesce(p_notes,''))
+    returning id into v_id;
+  else
+    select id into v_id from public.mathroom_groups
+      where id=p_group_id and teacher_id=auth.uid() for update;
+    if not found then raise exception 'group_not_found' using errcode='42501';end if;
+    delete from public.mathroom_group_members gm
+      where gm.group_id=v_id and not (gm.student_id=any(v_ids));
+    update public.mathroom_groups
+      set name=btrim(p_name),grade=p_grade,program=coalesce(p_program,''),
+          notes=coalesce(p_notes,''),updated_at=now()
+      where id=v_id and teacher_id=auth.uid();
+  end if;
+  insert into public.mathroom_group_members(group_id,student_id)
+    select v_id,student_id from unnest(v_ids) as u(student_id)
+    on conflict(group_id,student_id) do nothing;
+  return v_id;
+end;
+$$;
+revoke all on function public.mathroom_save_group(uuid,text,integer,text,text,uuid[]) from public;
+grant execute on function public.mathroom_save_group(uuid,text,integer,text,text,uuid[]) to authenticated;
+
 commit;
