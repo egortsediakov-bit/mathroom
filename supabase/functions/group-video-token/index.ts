@@ -103,6 +103,16 @@ Deno.serve(async(req)=>{
     displayName=`Ученик ${index+1}`;
   }
   if(!isTeacher&&action!=="join")return respond({ok:false,error:"teacher_only"},403,origin);
+  // A production-domain pilot is allowed ONLY for explicitly approved
+  // lesson IDs. Empty/missing list means the group video is OFF.
+  // Never rely on the client query parameter for access control.
+  const allowedPilotLessons=new Set(
+    (Deno.env.get("LIVEKIT_PILOT_LESSON_IDS")||"")
+      .split(",").map(value=>value.trim()).filter(value=>uuid.test(value))
+  );
+  if(!allowedPilotLessons.has(lessonId)){
+    return respond({ok:false,error:"group_video_pilot_disabled_for_lesson"},403,origin);
+  }
   if(action==="join"){
     const now=Date.now();
     const planned=lesson.scheduled_at?new Date(lesson.scheduled_at).getTime():NaN;
