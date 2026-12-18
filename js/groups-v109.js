@@ -141,21 +141,27 @@
     const groups=[...(S.groups||[])].sort((a,b)=>Number(b.active!==false)-Number(a.active!==false)||String(a.name).localeCompare(String(b.name),'ru'));
     const cards=groups.map(g=>{
       const members=groupMembers(g.id);
+      const fromCrm=!!g.crm_external_id;
+      const slots=(S.groupSlots||[]).filter(s=>s.group_id===g.id&&s.active!==false).sort((a,b)=>a.weekday-b.weekday||String(a.start_time).localeCompare(String(b.start_time)));
+      const dayNames=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+      const schedule=slots.map(s=>`${dayNames[Number(s.weekday)-1]||'—'} ${String(s.start_time||'').slice(0,5)}`).join(' · ');
       return `<article class="card mr-group-card ${g.active===false?'archived':''}">
         <div class="mr-group-card-title"><div><span class="pill">${esc(g.grade)} класс</span><h3>${esc(g.name)}</h3></div><span class="mr-group-capacity">${members.length}/7</span></div>
-        <p class="muted">${esc(g.program||'Программа не указана')}${g.active===false?' · В архиве':''}</p>
+        <p class="muted">${esc(g.program||'Программа не указана')}${g.active===false?' · В архиве':''}${fromCrm?' · Из CRM':''}</p>
+        ${schedule?`<p class="small muted">Расписание CRM: ${esc(schedule)}</p>`:''}
         <p class="mr-group-card-members">${members.length?members.map(x=>esc(x.name)).join(' · '):'Пока нет учеников'}</p>
-        <div class="actions"><button class="btn sm" data-group-edit="${esc(g.id)}">Управлять составом</button>
+        <div class="actions">
+        ${fromCrm?'<a class="btn sm" href="https://admin.kotomatika.ru/#groups" target="_blank" rel="noopener noreferrer">Изменить в CRM</a>':`<button class="btn sm" data-group-edit="${esc(g.id)}">Управлять составом</button>`}
         ${g.active!==false?`<button class="btn sm primary" data-group-start="${esc(g.id)}" ${!members.length?'disabled':''}>Начать урок</button>
-        <button class="btn sm" data-group-archive="${esc(g.id)}">В архив</button>`:
-        `<button class="btn sm" data-group-restore="${esc(g.id)}">Восстановить</button>`}</div>
+        ${fromCrm?'':`<button class="btn sm" data-group-archive="${esc(g.id)}">В архив</button>`}`:
+        fromCrm?'':`<button class="btn sm" data-group-restore="${esc(g.id)}">Восстановить</button>`}</div>
       </article>`;
     }).join('');
     document.getElementById('app').innerHTML=shell(`<div class="mr-groups-page">
       <div class="mr-groups-heading"><div><h2>Учебные группы</h2><p class="muted">Постоянный состав, до 7 учеников, отдельные групповые занятия.</p></div>
       <button type="button" class="btn primary" id="mrCreateGroup">+ Создать группу</button></div>
       <div class="mr-group-cards">${cards||'<div class="card"><h3>Групп пока нет</h3><p class="muted">Создайте первую группу и добавьте в неё учеников.</p></div>'}</div>
-      <p class="small muted">Группы Mathroom пока не синхронизируются автоматически с CRM. Состав уже запланированного урока сохраняется отдельно.</p>
+      <p class="small muted">Группы с отметкой «Из CRM» редактируются в CRM и могут обновляться при синхронизации. Локальные группы Mathroom редактируются здесь. Состав уже созданного урока сохраняется отдельно.</p>
     </div>`,'Группы','Создание и управление учебными группами');
     bindShell();
     document.getElementById('mrCreateGroup').onclick=()=>openEditor();
