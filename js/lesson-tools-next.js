@@ -15,10 +15,10 @@
 
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const ctxNow = () => {
-    if (S.view === 'lesson' && S.activeLesson && S.user) {
+    if (S.view === 'lesson' && S.activeLesson && S.user && !S.activeLesson.is_group) {
       return { role: 'teacher', lessonId: S.activeLesson.id, lesson: S.activeLesson, studentId: S.activeLesson.student_id };
     }
-    if (S.access && S.student && (S.studentLive?.lesson_id || S.studentPreLesson?.id)) {
+    if (S.access && S.student && !S.studentGroupLesson && (S.studentLive?.lesson_id || S.studentPreLesson?.id)) {
       const lessonId=S.studentLive?.lesson_id||S.studentPreLesson?.id;
       return { role: 'student', lessonId, studentId: S.student.id };
     }
