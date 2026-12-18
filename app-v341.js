@@ -3702,6 +3702,45 @@ async function ensureLiveState(lesson){
 }
 function elapsedSeconds(live){let n=live?.timer_elapsed_seconds||0;if(live?.timer_running&&live.timer_started_at)n+=Math.max(0,Math.floor((Date.now()-new Date(live.timer_started_at).getTime())/1000));return n}
 function fmtTime(s){s=Math.max(0,Math.floor(s));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`}
+
+async function openGroupParticipants(lesson){
+  const students=(S.students||[]).filter(x=>x.active!==false&&x.id!==lesson.student_id).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ru'));
+  const {data:members,error}=await sb.from('lesson_participants').select('student_id').eq('lesson_id',lesson.id);
+  if(error){fail(error);toast('Сначала примените миграцию групповых уроков v108');return}
+  const selected=new Set((members||[]).map(x=>String(x.student_id)));
+  const choices=students.map(st=>`<label class="mr-qr-student" style="display:flex;align-items:center;gap:12px">
+    <input type="checkbox" data-group-student="${esc(st.id)}" ${selected.has(String(st.id))?'checked':''}>
+    <span style="flex:1"><b>${esc(st.name)}</b><small>${esc(String(st.grade))} класс</small></span>
+    <button class="btn sm" type="button" data-group-copy="${esc(st.id)}">Ссылка</button>
+    </label>`).join('');
+  const m=modal(`<div class="mr-qr"><span class="koto-eyebrow">УЧАСТНИКИ УРОКА</span>
+    <h2>Групповой урок</h2>
+    <p class="muted">Выберите учеников. Каждый подключится по своей личной ссылке, но увидит общую доску этого урока. Индивидуальные домашние задания и личные доски останутся приватными.</p>
+    <div class="mr-qr-list" style="max-height:350px;overflow:auto">${choices||'<p class="muted">Добавьте учеников в разделе «Ученики».</p>'}</div>
+    <p class="small muted">В этой предварительной версии совместная видеосвязь нескольких учеников ещё не включена. Доступна общая интерактивная доска.</p>
+    <div class="actions"><button type="button" class="btn primary" id="mrGroupSave">Сохранить участников</button><button type="button" class="btn" id="mrGroupCancel">Отмена</button></div></div>`,'mr-qr-modal');
+  m.querySelector('#mrGroupCancel').onclick=()=>m.remove();
+  m.querySelectorAll('[data-group-copy]').forEach(b=>b.onclick=async()=>{const st=students.find(x=>x.id===b.dataset.groupCopy);if(st){await copyText(studentLink(st));toast('Личная ссылка скопирована')}});
+  m.querySelector('#mrGroupSave').onclick=async()=>{
+    const btn=m.querySelector('#mrGroupSave');btn.disabled=true;
+    try{
+      const wanted=new Set([...m.querySelectorAll('[data-group-student]:checked')].map(x=>String(x.dataset.groupStudent)));
+      const adding=[...wanted].filter(id=>!selected.has(id));
+      const removing=[...selected].filter(id=>!wanted.has(id));
+      if(adding.length){const {error}=await sb.from('lesson_participants').insert(adding.map(student_id=>({lesson_id:lesson.id,student_id})));if(error)throw error}
+      if(removing.length){const {error}=await sb.from('lesson_participants').delete().eq('lesson_id',lesson.id).in('student_id',removing);if(error)throw error}
+      const isGroup=wanted.size>0;
+      if(!!lesson.is_group!==isGroup){
+        const {data,error}=await sb.from('lessons').update({is_group:isGroup}).eq('id',lesson.id).select('*,students(name,grade),topics(title)').single();
+        if(error)throw error;
+        S.activeLesson=data;
+        const i=(S.lessons||[]).findIndex(x=>x.id===lesson.id);if(i>=0)S.lessons[i]=data;
+      }
+      m.remove();toast(isGroup?'Участники сохранены · отправьте им личные ссылки':'Групповой режим выключен');
+      await renderLesson();
+    }catch(e){fail(e);btn.disabled=false}
+  };
+}
 async function renderLesson(){
   const lesson=S.activeLesson||S.lessons.find(x=>x.status==='in_progress'&&x.student_id===S.selectedStudent&&(S.topic?.id?x.topic_id===S.topic.id:true));if(!lesson){forgetActiveLesson();S.view='dashboard';return renderTeacher()}
   S.activeLesson=lesson;
@@ -3714,7 +3753,7 @@ async function renderLesson(){
   const items=realTopic?S.exercises.filter(x=>x.topic_id===realTopic.id):[],tasks=items.filter(x=>x.kind==='task'),examples=items.filter(x=>x.kind==='example'),lessonSources=realTopic?textbookLinksForTopic(realTopic.id):[];let liveState=live,current=(queue||[]).find(x=>x.id===liveState.current_queue_item_id)||null;
   const lessonSourcesHtml=lessonSources.length?`<h3>Учебник</h3>${lessonSources.map(x=>`<div class="item-box mr-lesson-textbook"><div><b>${esc(x.textbook.title)}</b><div class="small muted">${x.page_from?`стр. ${x.page_from}${x.page_to&&x.page_to!==x.page_from?`–${x.page_to}`:''}`:'страницы не указаны'}${x.note?` · ${esc(x.note)}`:''}</div></div><div class="actions"><button class="btn sm" data-lesson-source-open="${x.id}">Открыть PDF</button><button class="btn sm primary" data-lesson-source-board="${x.id}">На доску</button></div></div>`).join('')}`:'';
   const queueHtml=(queue||[]).length?(queue||[]).map((x,i)=>`<div class="lesson-queue-row ${current?.id===x.id?'current':''} status-${x.status}"><button class="queue-select" data-current="${x.id}"><span class="queue-status">${x.status==='solved'?'✓':x.status==='hard'?'!':x.status==='later'?'↩':'○'}</span><span><b>${i+1}. ${esc(x.title||'Задача')}</b><small>${esc(x.prompt)}</small></span></button><button class="icon-btn" data-remove-queue="${x.id}">×</button></div>`).join(''):'<div class="small muted">Очередь пока пустая.</div>';
-  app.innerHTML=shell(`<div class="actions" style="margin-bottom:12px"><button class="btn" id="leaveLesson">← Кабинет</button><button class="btn" id="copyLessonLink">Ссылка ученика</button><button class="btn primary" id="completeLesson">Завершить урок</button></div><div class="lesson-live-card" id="lessonControl"><div class="lesson-live-top"><div class="lesson-timer-block"><span class="muted">Время урока</span><span class="lesson-timer" id="lessonTimer">${fmtTime(elapsedSeconds(liveState))}</span></div><div class="actions"><button class="btn sm" id="timerToggle">${liveState.timer_running?'Пауза':'Начать урок'}</button><button class="btn sm" id="timerReset">Сброс</button><button class="btn sm ${liveState.focus_enabled?'active':''}" id="focusToggle">Фокус ученика: ${liveState.focus_enabled?'вкл':'выкл'}</button></div></div><div class="lesson-current-task"><div class="lesson-task-kicker">Текущая задача</div>${current?`<h3>${esc(current.title)}</h3>${taskConditionHtml(current.prompt,current.builder_meta,{textClass:"lesson-task-prompt"})}<div class="small muted lesson-answer">Ответ: ${esc(current.correct_answer||'—')}</div>`:'<div class="muted">Выбери задачу из очереди.</div>'}</div>${current?`<div class="lesson-task-status-actions"><button class="btn sm ${current.status==='solved'?'active':''}" data-status="solved">✓ Решено</button><button class="btn sm ${current.status==='hard'?'warn':''}" data-status="hard">⚠ Сложно</button><button class="btn sm ${current.status==='later'?'active':''}" data-status="later">↩ Вернуться позже</button><button class="btn sm" id="currentToBoard">На доску</button><button class="btn sm" id="currentToHomework">→ В домашнюю</button>${current.homework_added?'<span class="small homework-added">✓ Уже в домашней</span>':''}</div>`:''}<details class="lesson-queue" open><summary><b>Очередь на сегодня</b><span class="pill">${(queue||[]).length}</span></summary><div class="lesson-queue-list">${queueHtml}</div></details></div><div class="lesson-cloud-layout" style="margin-top:12px"><div class="lesson-cloud-material">${realTopic?`<div class="card"><span class="pill">${t.grade} класс · ${esc(t.section)}</span><h2>${esc(t.title)}</h2>${theoryHtml(t.theory)}<button class="btn sm" id="theoryBoard">Теорию на доску</button></div>`:`<div class="card"><span class="pill">${st.grade||'—'} класс</span><h2>Без темы</h2><div class="notice"><b>Тема для этого занятия не назначена.</b><br>Урок всё равно доступен: видео, доска, таймер и очередь задач работают. Тему можно назначить позже в расписании.</div></div>`}${lessonSourcesHtml}<h3>Примеры</h3>${examples.map(x=>{const view=previewTemplateExercise(x),templated=isTemplateExercise(x);return `<div class="item-box"><div class="actions" style="justify-content:space-between"><b>${esc(x.title||'Пример')}</b>${templated?'<span class="pill mr-template-pill">↻ генератор</span>':''}</div><div class="prewrap">${nl(view.content)}</div><button class="btn sm" data-to-board="${x.id}">На доску</button></div>`}).join('')||'<div class="muted">Нет примеров</div>'}<h3>Задачи</h3>${tasks.map(x=>{const view=previewTemplateExercise(x),templated=isTemplateExercise(x);return `<div class="item-box"><div class="actions" style="justify-content:space-between"><b>${esc(x.title||'Задача')}</b><div class="actions"><span class="pill">${diffLabel(x.difficulty)}</span>${templated?'<span class="pill mr-template-pill">↻ генератор</span>':''}</div></div><div class="prewrap">${nl(view.content)}</div><div class="actions"><button class="btn sm" data-queue-task="${x.id}">+ В очередь</button>${templated?`<button class="btn sm mr-template-variant" data-queue-variant="${x.id}">↻ Ещё вариант</button>`:''}<button class="btn sm" data-focus-task="${x.id}">В фокус</button><button class="btn sm" data-to-board="${x.id}">На доску</button></div></div>`}).join('')||'<div class="muted">Нет задач</div>'}</div><div><div id="lessonBoard"></div></div></div>`,'Урок',`${st.name} · ${t.title}`);bindShell();hydrateTaskMedia(app);
+  app.innerHTML=shell(`<div class="actions" style="margin-bottom:12px"><button class="btn" id="leaveLesson">← Кабинет</button><button class="btn" id="copyLessonLink">Ссылка ученика</button><button class="btn" id="mrGroupParticipants">Участники ${lesson.is_group?"· группа":""}</button><button class="btn primary" id="completeLesson">Завершить урок</button></div><div class="lesson-live-card" id="lessonControl"><div class="lesson-live-top"><div class="lesson-timer-block"><span class="muted">Время урока</span><span class="lesson-timer" id="lessonTimer">${fmtTime(elapsedSeconds(liveState))}</span></div><div class="actions"><button class="btn sm" id="timerToggle">${liveState.timer_running?'Пауза':'Начать урок'}</button><button class="btn sm" id="timerReset">Сброс</button><button class="btn sm ${liveState.focus_enabled?'active':''}" id="focusToggle">Фокус ученика: ${liveState.focus_enabled?'вкл':'выкл'}</button></div></div><div class="lesson-current-task"><div class="lesson-task-kicker">Текущая задача</div>${current?`<h3>${esc(current.title)}</h3>${taskConditionHtml(current.prompt,current.builder_meta,{textClass:"lesson-task-prompt"})}<div class="small muted lesson-answer">Ответ: ${esc(current.correct_answer||'—')}</div>`:'<div class="muted">Выбери задачу из очереди.</div>'}</div>${current?`<div class="lesson-task-status-actions"><button class="btn sm ${current.status==='solved'?'active':''}" data-status="solved">✓ Решено</button><button class="btn sm ${current.status==='hard'?'warn':''}" data-status="hard">⚠ Сложно</button><button class="btn sm ${current.status==='later'?'active':''}" data-status="later">↩ Вернуться позже</button><button class="btn sm" id="currentToBoard">На доску</button><button class="btn sm" id="currentToHomework">→ В домашнюю</button>${current.homework_added?'<span class="small homework-added">✓ Уже в домашней</span>':''}</div>`:''}<details class="lesson-queue" open><summary><b>Очередь на сегодня</b><span class="pill">${(queue||[]).length}</span></summary><div class="lesson-queue-list">${queueHtml}</div></details></div><div class="lesson-cloud-layout" style="margin-top:12px"><div class="lesson-cloud-material">${realTopic?`<div class="card"><span class="pill">${t.grade} класс · ${esc(t.section)}</span><h2>${esc(t.title)}</h2>${theoryHtml(t.theory)}<button class="btn sm" id="theoryBoard">Теорию на доску</button></div>`:`<div class="card"><span class="pill">${st.grade||'—'} класс</span><h2>Без темы</h2><div class="notice"><b>Тема для этого занятия не назначена.</b><br>Урок всё равно доступен: видео, доска, таймер и очередь задач работают. Тему можно назначить позже в расписании.</div></div>`}${lessonSourcesHtml}<h3>Примеры</h3>${examples.map(x=>{const view=previewTemplateExercise(x),templated=isTemplateExercise(x);return `<div class="item-box"><div class="actions" style="justify-content:space-between"><b>${esc(x.title||'Пример')}</b>${templated?'<span class="pill mr-template-pill">↻ генератор</span>':''}</div><div class="prewrap">${nl(view.content)}</div><button class="btn sm" data-to-board="${x.id}">На доску</button></div>`}).join('')||'<div class="muted">Нет примеров</div>'}<h3>Задачи</h3>${tasks.map(x=>{const view=previewTemplateExercise(x),templated=isTemplateExercise(x);return `<div class="item-box"><div class="actions" style="justify-content:space-between"><b>${esc(x.title||'Задача')}</b><div class="actions"><span class="pill">${diffLabel(x.difficulty)}</span>${templated?'<span class="pill mr-template-pill">↻ генератор</span>':''}</div></div><div class="prewrap">${nl(view.content)}</div><div class="actions"><button class="btn sm" data-queue-task="${x.id}">+ В очередь</button>${templated?`<button class="btn sm mr-template-variant" data-queue-variant="${x.id}">↻ Ещё вариант</button>`:''}<button class="btn sm" data-focus-task="${x.id}">В фокус</button><button class="btn sm" data-to-board="${x.id}">На доску</button></div></div>`}).join('')||'<div class="muted">Нет задач</div>'}</div><div><div id="lessonBoard"></div></div></div>`,'Урок',`${st.name} · ${t.title}`);bindShell();hydrateTaskMedia(app);
   let ctrl=await mountBoard(document.getElementById('lessonBoard'),st.id,true,{lessonId:lesson.id,studentName:st.name});S.boardController=ctrl;
   const updateLive=async patch=>{const {data,error}=await sb.from('lesson_live_state').update({...patch,updated_at:new Date().toISOString()}).eq('lesson_id',lesson.id).select().single();if(error)return fail(error);liveState=data;};
   const setCurrent=async q=>{await updateLive({current_queue_item_id:q?.id||null,current_title:q?.title||'',current_prompt:q?.prompt||'',current_position:q?.position||0,current_builder_meta:q?.builder_meta&&typeof q.builder_meta==='object'?q.builder_meta:{}});renderLesson()};
@@ -3741,7 +3780,7 @@ async function renderLesson(){
     if(makeCurrent)await setCurrent(q);
     else{toast(forceVariant&&templated?'Новый вариант добавлен в очередь':'Добавлено в очередь');renderLesson()}
   };
-  document.getElementById('leaveLesson').onclick=()=>{forgetActiveLesson();S.activeLesson=null;S.view='dashboard';renderTeacher()};document.getElementById('copyLessonLink').onclick=()=>quickRoomInviteModal(st);const theoryBoardBtn=document.getElementById('theoryBoard');if(theoryBoardBtn&&realTopic)theoryBoardBtn.onclick=()=>sendTheoryToBoard(ctrl,realTopic);
+  document.getElementById('leaveLesson').onclick=()=>{forgetActiveLesson();S.activeLesson=null;S.view='dashboard';renderTeacher()};document.getElementById('copyLessonLink').onclick=()=>quickRoomInviteModal(st);document.getElementById('mrGroupParticipants').onclick=()=>openGroupParticipants(lesson);const theoryBoardBtn=document.getElementById('theoryBoard');if(theoryBoardBtn&&realTopic)theoryBoardBtn.onclick=()=>sendTheoryToBoard(ctrl,realTopic);
   document.querySelectorAll('[data-lesson-source-open]').forEach(b=>b.onclick=()=>{const link=lessonSources.find(x=>String(x.id)===String(b.dataset.lessonSourceOpen));if(link?.textbook)openTextbook(link.textbook,Number(link.page_from)||0)});
   document.querySelectorAll('[data-lesson-source-board]').forEach(b=>b.onclick=()=>{const link=lessonSources.find(x=>String(x.id)===String(b.dataset.lessonSourceBoard));if(link)textbookPagesToBoardModal(link,{controller:ctrl})});
   document.querySelectorAll('[data-to-board]').forEach(b=>b.onclick=()=>{const x=S.exercises.find(z=>z.id===b.dataset.toBoard);if(!x)return;const inst=isTemplateExercise(x)?previewTemplateExercise(x):instantiateExercise(x);ctrl.addText(`${x.title||'Задача'}\n${inst.content}`,{fontSize:25});sb.from('exercises').update({use_count:(x.use_count||0)+1,last_used_at:new Date().toISOString()}).eq('id',x.id).then(()=>{})});
@@ -4011,9 +4050,12 @@ async function bootStudent(){
   const {data:claimed,error:claimErr}=await sb.rpc('claim_student_access',{p_token:S.access});if(claimErr){app.innerHTML=`<div class="center-page"><div class="auth-card"><div class="brand">Mathroom</div><h1>Ссылка недействительна</h1><p>Попроси преподавателя прислать новую ссылку.</p></div></div>`;return}const {data:student,error}=await sb.from('students').select('id,name,grade').eq('id',claimed.id).single();if(error)return fail(error);S.student=student;renderStudent();
 }
 async function getStudentData(){
-  const [{data:lessons},{data:homeworks},{data:tests},{data:reports}]=await Promise.all([sb.rpc('get_my_lessons'),sb.from('homeworks').select('id,title,status,score,comment,created_at,submitted_at,due_at,source,attempt_count,last_attempt_at,reviewed_at,revision_requested_at,revision_message,topics(title)').eq('student_id',S.student.id).order('created_at',{ascending:false}),sb.from('tests').select('id,title,status,score,source,created_at,submitted_at,topics(title)').eq('student_id',S.student.id).order('created_at',{ascending:false}),sb.rpc('get_my_lesson_reports')]);
+  const [{data:lessons},{data:groupLessons,error:groupLessonsError},{data:homeworks},{data:tests},{data:reports}]=await Promise.all([sb.rpc('get_my_lessons'),sb.rpc('mathroom_my_group_lessons'),sb.from('homeworks').select('id,title,status,score,comment,created_at,submitted_at,due_at,source,attempt_count,last_attempt_at,reviewed_at,revision_requested_at,revision_message,topics(title)').eq('student_id',S.student.id).order('created_at',{ascending:false}),sb.from('tests').select('id,title,status,score,source,created_at,submitted_at,topics(title)').eq('student_id',S.student.id).order('created_at',{ascending:false}),sb.rpc('get_my_lesson_reports')]);
+  if(groupLessonsError)console.warn('[Mathroom group lessons] migration unavailable',groupLessonsError.message);
   const lessonRows=Array.isArray(lessons)?lessons:[];
-  return {lessons:lessonRows,homeworks:homeworks||[],tests:tests||[],reports:Array.isArray(reports)?reports:[],versions:[]};
+  const merged=new Map(lessonRows.map(x=>[String(x.id),x]));
+  for(const g of (Array.isArray(groupLessons)?groupLessons:[])){const id=String(g.id);merged.set(id,{...(merged.get(id)||{}),...g,is_group:true})}
+  return {lessons:[...merged.values()],homeworks:homeworks||[],tests:tests||[],reports:Array.isArray(reports)?reports:[],versions:[]};
 }
 function studentPreLessonGate(lessons){
   const now=Date.now();
@@ -4264,7 +4306,7 @@ async function renderStudent(){
         <div id="studentPreLessonBoard"></div>
       </section>
     </div>`;
-    await mountBoard(document.getElementById('studentPreLessonBoard'),S.student.id,false,{lessonId:preLesson.id,studentName:S.student.name,followTeacher:true,teacherId:preLesson.teacher_id||''});
+    await mountBoard(document.getElementById('studentPreLessonBoard'),preLesson.is_group?preLesson.student_id:S.student.id,false,{actorStudentId:S.student.id,lessonId:preLesson.id,studentName:S.student.name,followTeacher:true,teacherId:preLesson.teacher_id||''});
     const updateCountdown=()=>{
       const el=document.getElementById('mrPreLessonCountdown');if(!el)return;
       const left=Math.max(0,Math.ceil((startsAt.getTime()-Date.now())/1000));
@@ -4302,7 +4344,7 @@ async function renderStudent(){
     S.studentTab='board';
     app.innerHTML=`<div class="student-home student-lesson-mode ${live.focus_enabled?'student-focus-enabled':''}"><div id="studentLessonTaskMount">${studentLessonTaskCard(live)}</div><div id="studentLessonBoard"></div></div>`;
     hydrateTaskMedia(app);
-    await mountBoard(document.getElementById('studentLessonBoard'),S.student.id,false,{lessonId:active.id,studentName:S.student.name,followTeacher:true});
+    await mountBoard(document.getElementById('studentLessonBoard'),active.is_group?active.student_id:S.student.id,false,{actorStudentId:S.student.id,lessonId:active.id,studentName:S.student.name,followTeacher:true});
     mountStudentLessonTimer(live,active);
     subscribeStudentLive(active.id);
     return;
@@ -4358,7 +4400,7 @@ async function renderStudent(){
       </div>
     </div>`;
     hydrateTaskMedia(app);
-    await mountBoard(document.getElementById('studentLessonBoard'),S.student.id,false,{lessonId:active.id,studentName:S.student.name,followTeacher:true,teacherReplica:true,teacherId:active.teacher_id||live.teacher_id||''});
+    await mountBoard(document.getElementById('studentLessonBoard'),active.is_group?active.student_id:S.student.id,false,{actorStudentId:S.student.id,lessonId:active.id,studentName:S.student.name,followTeacher:true,teacherReplica:true,teacherId:active.teacher_id||live.teacher_id||''});
     subscribeStudentLive(active.id);
     return;
   }
@@ -4366,7 +4408,7 @@ async function renderStudent(){
   // Original desktop focus mode and cabinet remain unchanged.
   if(active&&live?.focus_enabled){
     app.innerHTML=`<div class="student-home student-focus">${studentLiveCard(active,live)}<div id="focusBoard"></div></div>`;
-    await mountBoard(document.getElementById('focusBoard'),S.student.id,false,{lessonId:active.id,studentName:S.student.name,followTeacher:true,teacherId:active.teacher_id||live.teacher_id||''});
+    await mountBoard(document.getElementById('focusBoard'),active.is_group?active.student_id:S.student.id,false,{actorStudentId:S.student.id,lessonId:active.id,studentName:S.student.name,followTeacher:true,teacherId:active.teacher_id||live.teacher_id||''});
     subscribeStudentLive(active.id);
     return;
   }
