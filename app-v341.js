@@ -172,10 +172,11 @@ async function loadTeacher(){
     Promise.resolve({data:[]}),
     sb.from('shared_materials').select('*').order('created_at',{ascending:false}),
     sb.from('mathroom_groups').select('*').order('name'),
-    sb.from('mathroom_group_members').select('*').order('joined_at')
+    sb.from('mathroom_group_members').select('*').order('joined_at'),
+    sb.from('mathroom_group_slots').select('*')
   ]);
   const err=reqs.find(x=>x.error)?.error;if(err)throw err;
-  [S.students,S.topics,S.exercises,S.lessons,S.homeworks,S.tests,S.versions,S.sharedMaterials,S.groups,S.groupMembers]=reqs.map(x=>x.data||[]);
+  [S.students,S.topics,S.exercises,S.lessons,S.homeworks,S.tests,S.versions,S.sharedMaterials,S.groups,S.groupMembers,S.groupSlots]=reqs.map(x=>x.data||[]);
   // PostgREST may cap a query at 1000 rows; load the complete personal bank.
   // Otherwise the topic lookup displays "? кл." even for imported tasks.
   const loadFullPersonalTable=async(table,firstPage)=>{
