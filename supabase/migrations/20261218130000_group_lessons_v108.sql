@@ -18,6 +18,67 @@ create table if not exists public.lesson_participants (
 create index if not exists idx_mr_lesson_participants_student on public.lesson_participants(student_id, lesson_id);
 alter table public.lesson_participants enable row level security;
 
+ 
+-- One teacher (lessons.teacher_id) and up to SEVEN students per room:
+-- the owner student in lessons.student_id plus at most SIX invitees.
+-- Lock the parent lesson row to serialize concurrent invitation inserts, so
+-- simultaneous requests from separate browsers cannot exceed the limit.
+create or replace function public.mathroom_group_capacity_guard()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp
+as $
+declare
+  v_primary_student uuid;
+  v_teacher uuid;
+  v_guest_count integer;
+begin
+  if tg_op = 'UPDATE' then
+    if new.lesson_id is distinct from old.lesson_id
+       or new.student_id is distinct from old.student_id then
+      raise exception 'group_lesson_participant_identity_immutable' using errcode='23514';
+    end if;
+    return new;
+  end if;
+
+  select l.student_id, l.teacher_id
+    into v_primary_student, v_teacher
+    from public.lessons l
+    where l.id = new.lesson_id
+    for update;
+  if not found then
+    raise exception 'group_lesson_not_found' using errcode='23503';
+  end if;
+
+  if new.student_id = v_primary_student then
+    raise exception 'group_lesson_primary_student_already_included' using errcode='23514';
+  end if;
+
+  if not exists (
+    select 1 from public.students st
+    where st.id = new.student_id and st.teacher_id = v_teacher
+  ) then
+    raise exception 'group_lesson_student_must_belong_to_teacher' using errcode='23514';
+  end if;
+
+  select count(*) into v_guest_count
+    from public.lesson_participants p
+    where p.lesson_id = new.lesson_id;
+  if v_guest_count >= 6 then
+    raise exception 'group_lesson_capacity_exceeded' using errcode='23514';
+  end if;
+
+  return new;
+end;
+$;
+
+drop trigger if exists trg_mathroom_group_capacity on public.lesson_participants;
+create trigger trg_mathroom_group_capacity
+before insert or update of lesson_id, student_id
+on public.lesson_participants
+for each row execute function public.mathroom_group_capacity_guard();
+
+
+
 -- A teacher can invite only their own students into their own lessons.
 drop policy if exists mr_group_participants_teacher on public.lesson_participants;
 create policy mr_group_participants_teacher on public.lesson_participants
