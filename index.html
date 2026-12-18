@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-    window.__MATHROOM_BUILD__='109.0-groups';
+    window.__MATHROOM_BUILD__='111.0-group-sfu';
     (() => {
       /* GitHub Pages and Chromium forks may keep index.html longer than the
          versioned JS files. A tiny no-store build probe makes the shell
@@ -52,7 +52,8 @@
   <link rel="stylesheet" href="./css/library-v2.css?v=104.0-draft-bulk" />
   <link rel="stylesheet" href="./css/history-v3.css?v=104.0-draft-bulk" />
   <link rel="stylesheet" href="./css/quick-room-v105.css?v=105.0-quick-room" />
-  <link rel="stylesheet" href="./css/groups-v109.css?v=109.0-groups" />
+  <link rel="stylesheet" href="./css/groups-v109.css?v=111.0-group-sfu" />
+  <link rel="stylesheet" href="./css/group-video-v111.css?v=111.0-group-sfu" />
   <!-- Virtual background assets start downloading with the page. Yandex gets
        the non-SIMD MediaPipe runtime because its Chromium fork can select the
        SIMD build but then stall inside the legacy SolutionWasm runtime. -->
@@ -94,7 +95,7 @@
   <div id="app"><div class="center-page"><div class="auth-card"><div class="brand">Mathroom</div><h1>Загрузка…</h1><p class="muted">Запускаем кабинет.</p></div></div></div><div id="toast" class="toast"></div>
   <script>
     (()=>{
-      const build=window.__MATHROOM_BUILD__||'109.0-groups';
+      const build=window.__MATHROOM_BUILD__||'111.0-group-sfu';
       let lastError='',resourceError='';
       const clean=v=>String(v||'').replace(/https?:\/\/[^\s]+/g,'[url]').slice(0,500);
       const escBoot=v=>String(v||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -176,12 +177,13 @@
   <script src="./js/pdf-import-v91.js?v=104.0-draft-bulk"></script>
   <script src="./js/adaptive-v90.js?v=104.0-draft-bulk"></script>
   <script src="./js/multi-topic-sets-v85.js?v=104.0-draft-bulk"></script>
-  <script src="./app-v341.js?v=109.0-groups"></script>
+  <script src="./app-v341.js?v=111.0-group-sfu"></script>
   <script src="./js/history-v3.js?v=104.0-draft-bulk"></script>
-  <script src="./js/lesson-tools-next.js?v=109.0-groups"></script>
-  <script src="./js/schedule-v48.js?v=109.0-groups"></script>
+  <script src="./js/lesson-tools-next.js?v=111.0-group-sfu"></script>
+  <script src="./js/schedule-v48.js?v=111.0-group-sfu"></script>
   <script src="./js/schedule-v48-creator-v3.js?v=104.0-draft-bulk"></script>
-  <script src="./js/groups-v109.js?v=109.0-groups"></script>
+  <script src="./js/groups-v109.js?v=111.0-group-sfu"></script>
+  <script src="./js/group-video-v111.js?v=111.0-group-sfu"></script>
   <script src="./js/lesson-pro-suite.js?v=31.2-lesson-workspace"></script>
   <script src="./js/ux-v234.js?v=35.0-student-ui-kit"></script>
 
