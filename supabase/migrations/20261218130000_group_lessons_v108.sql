@@ -26,7 +26,7 @@ alter table public.lesson_participants enable row level security;
 create or replace function public.mathroom_group_capacity_guard()
 returns trigger language plpgsql security definer
 set search_path = public, pg_temp
-as $
+as $group_capacity_guard$
 declare
   v_primary_student uuid;
   v_teacher uuid;
@@ -69,7 +69,7 @@ begin
 
   return new;
 end;
-$;
+$group_capacity_guard$;
 
 drop trigger if exists trg_mathroom_group_capacity on public.lesson_participants;
 create trigger trg_mathroom_group_capacity
