@@ -59,3 +59,25 @@ media tokens are issued.
 - Certificate and WSS endpoint must be trusted by browsers. An IP-only
   HTTP/WS setup is not acceptable for internet HTTPS lessons.
 - The LiveKit room's maxParticipants is 8; confirm SFU CPU/network load.
+
+## Production Supabase read-only preflight (2026-12-22)
+- Connected project: Mathroom (Supabase Free plan, PostgreSQL 17).
+- Group migration tables and the `group-video-token` Edge Function are not deployed.
+- Existing teacher identities are linked to auth users (4 of 4).
+- `public.board_pages.lesson_id` already exists. The lessons trigger
+  `trg_create_initial_lesson_board_page` creates an initial lesson-scoped
+  board page; preserve its behavior and verify group guest RLS against it.
+- `realtime.messages` has RLS enabled, and `realtime.topic()` exists.
+- v108 group capacity trigger contained broken `AS $` delimiter; fixed to
+  `AS $group_capacity_guard$` in the draft branch.
+- A custom `drive-backup` mechanism has recent records stuck in `running`
+  with no finished time or recorded DB file. Latest `success` record is
+  2026-11-24. This is NOT a confirmed current usable rollback backup.
+- The organization is on Supabase Free, so daily managed backups cannot
+  be assumed. Before any production migration, obtain and verify a fresh
+  external logical backup (and a restoration plan). DO NOT rely on
+  `public.backup_runs` alone.
+- PR #16 is still a draft and was reported not mergeable; resolve conflicts
+  and review its 19 changed files before any production site release.
+- NO production schema, edge functions, secrets, or live frontend were
+  changed during this read-only preflight.
