@@ -5,7 +5,7 @@ const path=require('node:path');
 
 const base=path.resolve(__dirname,'..');
 const sandbox={window:{},console};
-for(const name of ['js/pdf-quality-v92.js','js/pdf-capture-v92.js','js/pdf-import-v91.js']){
+for(const name of ['js/pdf-quality-v92.js','js/pdf-capture-v92.js','js/pdf-draft-save-v94.js','js/pdf-import-v91.js']){
   const code=fs.readFileSync(path.join(base,name),'utf8');
   new vm.Script(code,{filename:name}).runInNewContext(sandbox);
 }
@@ -28,7 +28,13 @@ assert.equal(parsed[0].page,8);
 const importerSource=fs.readFileSync(path.join(base,'js/pdf-import-v91.js'),'utf8');
 assert.ok(importerSource.includes("is_draft:true"),'PDF tasks must remain drafts');
 assert.ok(importerSource.includes(".storage.from('task-images')"),'crop uploads must use task-images Storage');
-assert.ok(importerSource.includes("x.visualOnly&&!x.capture"),'scans need a selected crop');
+const topic={id:'topic',grade:7};
+const scan={selected:true,topicId:topic.id,grade:topic.grade,visualOnly:true,content:'Условие задачи на изображении PDF'};
+const planner=sandbox.window.MathroomPdfDraftsV94;
+const withoutCrop=planner.plan([scan],[topic],[]);
+assert.equal(withoutCrop.ready.length,0,'scans need a selected crop');
+assert.match(withoutCrop.pending[0].reason,/нужен снимок/);
+assert.equal(planner.plan([{...scan,capture:{blob:{}}}],[topic],[]).ready.length,1);
 const builder=fs.readFileSync(path.join(base,'js/task-builder-v60.js'),'utf8');
 assert.ok(builder.includes('editing?.builder_meta?.pdf_import'),'PDF publication must be confirmed');
 capture.capture({file:null,pageNumber:1}).then(result=>{

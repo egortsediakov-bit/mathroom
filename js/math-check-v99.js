@@ -9,7 +9,10 @@
     .replace(/²/g,'^2').replace(/³/g,'^3').replace(/(\d),(\d)/g,'$1.$2')
     .replace(/\u00a0/g,' ');
   const tokenize=input=>{
-    const raw=normal(input).replace(/\s+/g,'');
+    const normalized=normal(input);
+    // Missing operators and split decimal digits are not safe to guess.
+    if(/\d\s+(?=[\d.])|[.,]\s+(?=\d)/.test(normalized))throw new Error('UNSUPPORTED');
+    const raw=normalized.replace(/\s+/g,'');
     if(!raw||raw.length>180||/[^0-9.x()+\-*/^]/.test(raw))throw new Error('UNSUPPORTED');
     const tokens=raw.match(/\d+(?:\.\d+)?|x|[()+\-*/^]/g)||[];
     if(tokens.join('')!==raw||tokens.length>100)throw new Error('UNSUPPORTED');
@@ -30,17 +33,17 @@
     const neg=p=>make(-p.a,-p.b);
     const sub=(p,q)=>add(p,neg(q));
     const mul=(p,q)=>{
-      if(Math.abs(p.a)>1e-12&&Math.abs(q.a)>1e-12)throw new Error('NONLINEAR');
+      if(p.a!==0&&q.a!==0)throw new Error('NONLINEAR');
       return make(p.a*q.b+q.a*p.b,p.b*q.b);
     };
     const div=(p,q)=>{
-      if(Math.abs(q.a)>1e-12||Math.abs(q.b)<1e-12)throw new Error('NONLINEAR');
+      if(q.a!==0||Math.abs(q.b)<1e-12)throw new Error('NONLINEAR');
       return make(p.a/q.b,p.b/q.b);
     };
     const power=(p,q)=>{
-      if(Math.abs(q.a)>1e-12||!Number.isInteger(q.b)||Math.abs(q.b)>8)throw new Error('UNSUPPORTED');
-      if(Math.abs(p.a)>1e-12&&q.b!==1&&q.b!==0)throw new Error('NONLINEAR');
-      if(q.b===0)return make(0,1);
+      if(q.a!==0||!Number.isInteger(q.b)||Math.abs(q.b)>8)throw new Error('UNSUPPORTED');
+      if(p.a!==0&&q.b!==1)throw new Error('NONLINEAR');
+      if(q.b===0){if(p.b===0)throw new Error('UNSUPPORTED');return make(0,1);}
       if(q.b===1)return p;
       return make(0,p.b**q.b);
     };
@@ -132,7 +135,13 @@
     if(hasVisual)return {status:'unsupported',reason:'Условие содержит изображения или чертежи'};
     const found=infer(content);
     if(!found)return {status:'unsupported',reason:'Проверка этого типа задачи пока недоступна'};
-    const expected=display(found.value),supplied=answerValue(answer);
+    // Near-zero floating-point results cannot be distinguished reliably from
+    // cancellation with this engine; do not mark a tiny nonzero as zero.
+    const supplied=answerValue(answer);
+    if((found.value!==0&&Math.abs(found.value)<1e-9)||
+      (found.value===0&&supplied!==null&&supplied!==0&&Math.abs(supplied)<1e-9))
+      return {status:'unsupported',reason:'Слишком малое число для надёжной автоматической проверки'};
+    const expected=display(found.value);
     const basis={kind:found.kind,expected,numeric_expected:found.value,engine:'mathroom-local-v99'};
     if(!String(answer??'').trim())return {...basis,status:'missing',
       message:'Вычисленный ответ: '+expected+'. Сверь с оригиналом и добавь в поле ответа.'};

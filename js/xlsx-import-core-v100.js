@@ -12,6 +12,8 @@
     return '';
   };
   const number=(x,otherwise=null)=>{const v=str(x);if(!v)return otherwise;const n=Number(v.replace(',','.'));return Number.isFinite(n)?n:otherwise};
+  const boolean=x=>x===true||x===1||['true','1'].includes(str(x).toLowerCase());
+  const texNumber=x=>String(x).replace(/(\d),(?=\d)/g,'$1{,}');
   const safeInt=(x,fallback=0)=>Math.round(number(x,fallback));
   const difficulty=(raw,score)=>{
     const v=str(raw).toLowerCase();
@@ -28,13 +30,13 @@
       .replace(/√(\d{1,6})/g,(_,part)=>'\\sqrt{'+part+'}')
       .replace(/sqrt\(([^()]*)\)/gi,(_,part)=>'\\sqrt{'+part+'}');
     // Parenthesized numerators occur in linear equations: (x-2)/3.
-    s=s.replace(/\(([^()]{1,55})\)\s*\/\s*(\d{1,5})(?!\d)/g,
-      (_,num,den)=>'\\frac{'+num+'}{'+den+'}');
+    s=s.replace(/\(([^()]{1,55})\)\s*\/\s*(\d{1,6}(?:[.,]\d{1,12})?)(?![\w/]|[.,]\d)/g,
+      (_,num,den)=>'\\frac{'+texNumber(num)+'}{'+texNumber(den)+'}');
     // Mixed fractions must be recognized before ordinary fractions.
-    s=s.replace(/(^|[^\w\d])(\d{1,5})\s+(\d{1,5})\s*\/\s*(\d{1,5})(?!\d)/g,
+    s=s.replace(/(^|[^\w.,/\\])(\d{1,5})\s+(\d{1,5})\s*\/\s*(\d{1,5})(?![\w/]|[.,]\d)/g,
       (_,prefix,whole,num,den)=>prefix+whole+'\\frac{'+num+'}{'+den+'}');
-    s=s.replace(/(^|[^\w\\])([a-zA-Z]|\d{1,6})\s*\/\s*(\d{1,6})(?!\d)/g,
-      (_,prefix,num,den)=>prefix+'\\frac{'+num+'}{'+den+'}');
+    s=s.replace(/(^|[^\w\\.,/])([a-zA-Z]|\d{1,6}(?:[.,]\d{1,12})?)\s*\/\s*(\d{1,6}(?:[.,]\d{1,12})?)(?![\w/]|[.,]\d)/g,
+      (_,prefix,num,den)=>prefix+'\\frac{'+texNumber(num)+'}{'+texNumber(den)+'}');
     // Typical arithmetic power syntax is transformed only in mathematical segments.
     s=s.replace(/([A-Za-z0-9)]+)\s*\^\s*(-?\d{1,2})/g,'$1^{$2}');
     return s;
@@ -43,23 +45,25 @@
     const s=text(value);if(!s)return '';
     if(/\\\(|\\\[|\$\$|\\frac\{/.test(s))return s; // already authored TeX
     const byLine=s.split('\n').map(line=>{
+      // Do not turn slashes inside links or date strings into equations.
+      if(/https?:\/\/|www\.|\b\d{1,2}\/\d{1,2}\/\d{4}\b/i.test(line))return line;
       // Only a strictly arithmetic tail after ':' gets a single math block.
       // This preserves Russian prose and avoids reinterpreting slashes in dates/URLs.
-      const match=line.match(/^(.+?:\s*)([0-9a-zA-Z()\s,:+\-−–—*×÷·⋅/^=²³√]+)([.!?]?)$/u);
+      const match=line.match(/^(.+?:\s*)([0-9a-zA-Z()\s.,:+\-−–—*×÷·⋅/^=²³√]+?)([.!?]?)$/u);
       if(match&&/[\/^=²³√]/.test(match[2])&&!/https?:|www\./i.test(line)){
         return match[1]+'\\('+mathTeX(match[2].trim())+'\\)'+match[3];
       }
       // Standalone expressions (for example a line from a worked solution).
-      const bare=line.match(/^([0-9a-zA-Z()\s,:+\-−–—*×÷·⋅/^=²³√]+)([.!?]?)$/u);
+      const bare=line.match(/^([0-9a-zA-Z()\s.,:+\-−–—*×÷·⋅/^=²³√]+?)([.!?]?)$/u);
       if(bare&&/[\/^=²³√]/.test(bare[1])&&!/https?:|www\./i.test(line))
         return '\\('+mathTeX(bare[1].trim())+'\\)'+bare[2];
       // Fallback: replace only standalone fractions; all other prose stays intact.
-      return line.replace(/(^|[^\w\\])(\d{1,5}\s+)?(\d{1,5}|[a-zA-Z])\s*\/\s*(\d{1,5})(?!\d)/g,
+      return line.replace(/(^|[^\w\\.,/])(\d{1,5}\s+)?(\d{1,6}(?:[.,]\d{1,12})?|[a-zA-Z])\s*\/\s*(\d{1,6}(?:[.,]\d{1,12})?)(?![\w/]|[.,]\d)/g,
         (_,prefix,whole,num,den)=>{
           const original=(whole||'')+num+'/'+den;
           // Bare years and date-like values are not mathematical fractions.
-          if(Number(num)>999||Number(den)>999)return prefix+original;
-          return prefix+'\\('+(whole?str(whole):'')+'\\frac{'+num+'}{'+den+'}\\)';
+          if(Number(num.replace(',','.'))>999||Number(den.replace(',','.'))>999)return prefix+original;
+          return prefix+'\\('+(whole?str(whole):'')+'\\frac{'+texNumber(num)+'}{'+texNumber(den)+'}\\)';
         });
     });
     return byLine.join('\n');
@@ -159,7 +163,7 @@
         normalized.push({id:'var-'+name,name,min,max,step,
           multiple_of:Math.max(0,number(item.multiple_of,0)),
           parity:['even','odd'].includes(item.parity)?item.parity:'any',
-          non_zero:!!item.non_zero});
+          non_zero:boolean(item.non_zero)});
       }
       const expression=str(get(row,'answer_template','answer_expression'));
       const condition=str(get(row,'template_condition_filter','constraint_expression'));
@@ -176,7 +180,7 @@
         return {...candidate,warning:'Недопустимое выражение параметризованного шаблона'};
       candidate.content=API.formatTemplateText(machine);candidate.original=machine;candidate.answer=expression;
       candidate.templateVars=normalized;
-      candidate.templateSettings={condition,integer_answers:String(get(row,'integer_answers')).toLowerCase()==='true'};
+      candidate.templateSettings={condition,integer_answers:boolean(get(row,'integer_answers'))};
       candidate.generatorReady=true;
       candidate.solution=API.formatTemplateText(text(get(row,'template_solution','solution'))||originalSolution);
     }

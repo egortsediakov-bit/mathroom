@@ -10,9 +10,11 @@ const html=read('index.html'),build=read('build.json');
 const pipeline=read('supabase/functions/task-pipeline/index.ts');
 const worker=read('supabase/functions/task-supply-worker/index.ts');
 
-assert.match(build,/10(?:2\.0-no-ai|3\.0-xlsx-hints|4\.0-draft-bulk|5\.0-quick-room)/);
-assert.match(html,/app-v341\.js\?v=10(?:2\.0-no-ai|3\.0-xlsx-hints|4\.0-draft-bulk|5\.0-quick-room)/);
-assert.match(html,/js\/task-builder-v60\.js\?v=10(?:2\.0-no-ai|3\.0-xlsx-hints|4\.0-draft-bulk|5\.0-quick-room)/);
+const buildID=JSON.parse(build).build;
+assert.ok(buildID&&html.includes(`window.__MATHROOM_BUILD__='${buildID}'`),
+  'HTML build marker must match build.json');
+assert.match(html,/app-v341\.js\?v=[^"']+/);
+assert.match(html,/js\/task-builder-v60\.js\?v=[^"']+/);
 assert.doesNotMatch(html,/task-pipeline-v62\.(?:js|css)/);
 assert.doesNotMatch(html,/task-supply-v89\.js/);
 
