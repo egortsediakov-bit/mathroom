@@ -120,7 +120,9 @@
     }catch{return null}
   };
   const answerValue=answer=>{
-    const s=String(answer??'').trim().replace(/^(?:ответ\s*[:—-]?\s*|x\s*=\s*)/i,'');
+    // A minus immediately after the answer label is part of the number.
+    // A separated em dash is still accepted as punctuation.
+    const s=String(answer??'').trim().replace(/^(?:ответ\s*(?::\s*|—\s+)?|x\s*=\s*)/i,'');
     if(!s||/[;|]/.test(s))return null;
     try{
       const x=solveExpression(s,false);

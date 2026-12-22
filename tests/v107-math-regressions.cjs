@@ -22,4 +22,16 @@ for(const [content,answer] of [['Вычислите 1 2 + 3','15'],['Вычис�
 assert.equal(check({content:'Вычислите 0.0000000001',answer:'0'}).status,'unsupported');
 assert.equal(check({content:'Вычислите 0.0000000001',answer:'0.0000000001'}).status,'unsupported');
 assert.equal(check({content:'Вычислите 2 + 3',answer:'5'}).status,'match');
+// Never mistake a negative answer for its positive magnitude.
+for(const answer of ['-5','Ответ -5','Ответ-5','Ответ: -5','Ответ −5','Ответ —5','Ответ –5','x = -5','Ответ — -5']){
+  const negative=check({content:'Вычислите: 2-7',answer});
+  const positive=check({content:'Вычислите: 7-2',answer});
+  assert.equal(negative.status,'match',answer);
+  assert.equal(positive.status,'mismatch',answer);
+  assert.equal(negative.numeric_given,-5,answer);
+}
+for(const answer of ['5','Ответ 5','Ответ: 5','Ответ — 5','x = 5']){
+  assert.equal(check({content:'Вычислите: 7-2',answer}).status,'match',answer);
+  assert.equal(check({content:'Вычислите: 2-7',answer}).status,'mismatch',answer);
+}
 console.log('PASS: decimal formatting, links/dates, template flag normalization, invalid math guard');
