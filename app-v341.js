@@ -35,6 +35,7 @@ async function clearTeacherLogin(){
   try{await authStorage.removeItem(AUTH_STORAGE_KEY)}catch{}
   try{await sb.auth.signOut()}catch{}
   S.user=S.teacher=null;
+  teacherFullReady=false;
 }
 function renderTeacherAccessDisabled(){
   app.innerHTML=`<div class="center-page"><div class="auth-card mr-access-disabled-card"><div class="brand">Mathroom</div><span class="pill warn">Доступ отключён</span><h1>Вход в кабинет приостановлен</h1><p>Администратор временно отключил доступ к Mathroom. Ученики, уроки, доски и история сохранены.</p><div class="actions"><button class="btn primary" id="disabledAccessLogin">Вернуться ко входу</button></div><div class="small muted" style="margin-top:12px">После повторного включения доступа можно войти тем же email и паролем.</div></div></div>`;
@@ -160,6 +161,61 @@ async function ensureTeacher(){
   if(!data)throw new Error('Нет доступа преподавателя. Попроси администратора Mathroom добавить этот аккаунт.');
   if(data.access_enabled===false)throw teacherAccessDisabledError();
   return data;
+}
+// The dashboard, schedule and history need only a handful of tables.
+// Load these first so signing in does not wait for the full task bank,
+// textbooks, material library and topic pagination.
+const FAST_ENTRY_VIEWS=new Set(['dashboard']);
+let teacherFullReady=false,teacherFullLoadPromise=null;
+async function loadTeacherQuick(){
+  teacherFullReady=false;
+  const reqs=await Promise.all([
+    sb.from('students').select('id,name,grade,active,teacher_id,group_name,access_token').order('created_at'),
+    sb.from('lessons').select('id,teacher_id,student_id,topic_id,scheduled_at,duration_minutes,status,started_at,completed_at,lesson_type,students(name,grade),topics(title)').order('scheduled_at',{ascending:true}),
+    sb.from('homeworks').select('id,student_id,status,due_at,revision_requested_at').order('created_at',{ascending:false})
+  ]);
+  const err=reqs.find(x=>x.error)?.error;
+  if(err)throw err;
+  [S.students,S.lessons,S.homeworks]=reqs.map(x=>x.data||[]);
+  S.tests=[];
+  // Do not display another teacher's old in-memory bank data during re-login.
+  S.topics=[];S.exercises=[];S.versions=[];S.sharedMaterials=[];
+  S.textbooks=[];S.textbookLinks=[];S.teacherTextbookLibrary=[];
+  S.savedTaskSets=[];S.taskSetRecipes=[];S.topicExerciseCounts=null;
+  S.bankLargeMode=false;
+  if(!S.students.some(s=>s.id===S.selectedStudent))
+    S.selectedStudent=S.students[0]?.id||'';
+}
+async function ensureTeacherFullyLoaded(){
+  if(teacherFullReady)return;
+  if(!teacherFullLoadPromise){
+    teacherFullLoadPromise=loadTeacher()
+      .then(()=>{teacherFullReady=true;})
+      .finally(()=>{teacherFullLoadPromise=null;});
+  }
+  return teacherFullLoadPromise;
+}
+// Finishing large datasets does not prevent the teacher dashboard painting.
+function warmTeacherData(){
+  if(teacherFullReady||teacherFullLoadPromise)return;
+  const work=()=>{
+    if(!S.user||S.access||teacherFullReady||teacherFullLoadPromise)return;
+    ensureTeacherFullyLoaded()
+      .then(()=>{if(S.user&&!S.bankLargeMode)syncCurriculumBank();})
+      .catch(e=>console.warn('[Mathroom background data]',e));
+  };
+  // Give the browser a chance to paint the dashboard before opening heavy
+  // queries. requestIdleCallback is optional (Yandex/older Chromium fallback).
+  if(typeof requestIdleCallback==='function')requestIdleCallback(work,{timeout:2500});
+  else setTimeout(work,1800);
+}
+async function withTeacherFullData(action){
+  if(!teacherFullReady){
+    toast('Подготавливаем инструменты раздела…');
+    try{await ensureTeacherFullyLoaded();}
+    catch(e){renderTeacherLoadError(e);return;}
+  }
+  if(S.user)return action();
 }
 async function loadTeacher(){
   const reqs=await Promise.all([
@@ -535,13 +591,22 @@ async function boot(){
   S.user=session.user;
   try{
     S.teacher=await ensureTeacher();
-    await loadTeacher();
+    await loadTeacherQuick();
     const lessonRestored=restoreActiveLesson();
-    if(!lessonRestored)restoreTeacherView();
+    if(!lessonRestored){
+      // A fast home screen is preferable to automatically reopening a
+      // heavy bank/PDF workspace after a browser refresh.
+      restoreTeacherView();
+      if(!FAST_ENTRY_VIEWS.has(S.view))S.view='dashboard';
+    }
+    if(lessonRestored||!FAST_ENTRY_VIEWS.has(S.view)){
+      await ensureTeacherFullyLoaded();
+      if(lessonRestored)S.topic=S.topics.find(x=>x.id===S.activeLesson?.topic_id)||null;
+    }
     renderTeacher();
     startTeacherAccessWatch();
-    // A partial bank is not evidence that curriculum seed tasks are missing.
-    if(!S.bankLargeMode)syncCurriculumBank();
+    if(!teacherFullReady)warmTeacherData();
+    else if(!S.bankLargeMode)syncCurriculumBank();
   }catch(e){
     console.error('[Mathroom teacher boot]',e);
     if(isTeacherAccessDisabledError(e)){
@@ -584,12 +649,20 @@ function renderAuth(){
       await rememberAuthSession();
       S.user=data.session.user||data.user;
       S.teacher=await ensureTeacher();
-      await loadTeacher();
+      await loadTeacherQuick();
       const lessonRestored=restoreActiveLesson();
-      if(!lessonRestored)restoreTeacherView();
+      if(!lessonRestored){
+        restoreTeacherView();
+        if(!FAST_ENTRY_VIEWS.has(S.view))S.view='dashboard';
+      }
+      if(lessonRestored||!FAST_ENTRY_VIEWS.has(S.view)){
+        await ensureTeacherFullyLoaded();
+        if(lessonRestored)S.topic=S.topics.find(x=>x.id===S.activeLesson?.topic_id)||null;
+      }
       renderTeacher();
       startTeacherAccessWatch();
-      syncCurriculumBank();
+      if(!teacherFullReady)warmTeacherData();
+      else if(!S.bankLargeMode)syncCurriculumBank();
     }catch(err){
       console.error('[Mathroom teacher login]',err);
       if(isTeacherAccessDisabledError(err)){
@@ -608,8 +681,23 @@ function shell(content,title,sub='',topActions=''){
   return `<div class="layout auto-sidebar ${workspace?'workspace-mode':''} view-${S.view}"><aside class="sidebar" aria-label="Главное меню"><div class="brand">Mathroom <span class="cloud-badge">☁ cloud</span></div><nav class="nav">${nav.map(([id,n])=>`<button data-nav="${id}" class="${S.view===id?'active':''}">${n}</button>`).join('')}</nav><div class="sidebar-footer"><button class="btn ghost sm sidebar-help" id="sidebarHelp" type="button">? Справка</button><button class="btn ghost sm" id="logout">Выйти</button></div></aside><main class="content"><div class="topbar"><div><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div>${topActions||''}</div>${content}</main></div>`;
 }
 function bindShell(){
-  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{cleanupAll();forgetActiveLesson();S.view=b.dataset.nav;S.topic=null;S.activeLesson=null;renderTeacher()});
-  const l=document.getElementById('logout');if(l)l.onclick=async()=>{cleanupAll();forgetActiveLesson();if(teacherAccessWatch){clearInterval(teacherAccessWatch);teacherAccessWatch=null}await clearAuthSession();await sb.auth.signOut();S.user=S.teacher=null;renderAuth()};
+  document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=async()=>{
+    cleanupAll();forgetActiveLesson();
+    const target=b.dataset.nav;
+    S.view=target;S.topic=null;S.activeLesson=null;
+    if(!FAST_ENTRY_VIEWS.has(target)&&!teacherFullReady){
+      // A teacher can navigate immediately; the heavy workspace is loaded
+      // only when it is actually requested.
+      app.innerHTML=shell('<div class="notice">Загружаем данные раздела…</div>','Открываем раздел');
+      bindShell();
+      try{await ensureTeacherFullyLoaded();}
+      catch(e){if(S.view===target)renderTeacherLoadError(e);return;}
+      if(S.user&&S.view===target)renderTeacher();
+      return;
+    }
+    renderTeacher();
+  });
+  const l=document.getElementById('logout');if(l)l.onclick=async()=>{cleanupAll();forgetActiveLesson();if(teacherAccessWatch){clearInterval(teacherAccessWatch);teacherAccessWatch=null}await clearAuthSession();await sb.auth.signOut();S.user=S.teacher=null;teacherFullReady=false;renderAuth()};
 }
 function renderTaskBuilder(){
   const mod=window.MathroomTaskBuilderV60;
@@ -757,7 +845,7 @@ function renderDashboard(){
   app.innerHTML=shell(`<div class="mr-dashboard"><div class="mr-dash-grid">${nextHtml}${attentionHtml}</div>${todayHtml}</div>`,title,'Хорошего дня и продуктивных уроков!',dashboardActions);
   bindShell();
 
-  const openScheduleCreator=()=>{
+  const openScheduleCreator=()=>withTeacherFullData(()=>{
     S.view='schedule';renderTeacher();
     let tries=0;
     const timer=setInterval(()=>{
@@ -765,16 +853,16 @@ function renderDashboard(){
       if(b){clearInterval(timer);b.click();return}
       if(++tries>40)clearInterval(timer);
     },80);
-  };
-  document.getElementById('mrDashQuickRoom')?.addEventListener('click',()=>openQuickRoom());
+  });
+  document.getElementById('mrDashQuickRoom')?.addEventListener('click',()=>withTeacherFullData(()=>openQuickRoom()));
   document.getElementById('mrDashCreateNow')?.addEventListener('click',openScheduleCreator);
   document.getElementById('mrDashCreateEmpty')?.addEventListener('click',openScheduleCreator);
   document.getElementById('mrDashHelp')?.addEventListener('click',()=>document.getElementById('sidebarHelp')?.click());
-  document.getElementById('mrDashSchedule')?.addEventListener('click',()=>{S.view='schedule';renderTeacher()});
-  document.getElementById('mrDashAttentionAll')?.addEventListener('click',()=>{S.view='assignments';renderTeacher()});
-  document.querySelectorAll('[data-dash-attention]').forEach(b=>b.addEventListener('click',()=>{S.view=b.dataset.dashAttention==='history'?'history':'assignments';renderTeacher()}));
-  document.querySelectorAll('[data-dash-topic]').forEach(b=>b.addEventListener('click',()=>{S.topic=(S.topics||[]).find(x=>String(x.id)===String(b.dataset.dashTopic))||null;if(S.topic){S.view='topics';renderTeacher()}}));
-  document.querySelectorAll('[data-dash-start]').forEach(b=>b.addEventListener('click',async()=>{const l=(S.lessons||[]).find(x=>String(x.id)===String(b.dataset.dashStart));if(l)await startLesson(l)}));
+  document.getElementById('mrDashSchedule')?.addEventListener('click',()=>withTeacherFullData(()=>{S.view='schedule';renderTeacher()}));
+  document.getElementById('mrDashAttentionAll')?.addEventListener('click',()=>withTeacherFullData(()=>{S.view='assignments';renderTeacher()}));
+  document.querySelectorAll('[data-dash-attention]').forEach(b=>b.addEventListener('click',()=>withTeacherFullData(()=>{S.view=b.dataset.dashAttention==='history'?'history':'assignments';renderTeacher()})));
+  document.querySelectorAll('[data-dash-topic]').forEach(b=>b.addEventListener('click',()=>withTeacherFullData(()=>{S.topic=(S.topics||[]).find(x=>String(x.id)===String(b.dataset.dashTopic))||null;if(S.topic){S.view='topics';renderTeacher()}})));
+  document.querySelectorAll('[data-dash-start]').forEach(b=>b.addEventListener('click',()=>withTeacherFullData(async()=>{const l=(S.lessons||[]).find(x=>String(x.id)===String(b.dataset.dashStart));if(l)await startLesson(l)})));
 }
 
 /* ===== Быстрая комната (v105): урок без темы и расписания — ученик, ссылка, общая доска ===== */
