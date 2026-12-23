@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-    window.__MATHROOM_BUILD__='107.2-topic-counts';
+    window.__MATHROOM_BUILD__='108.0-fast-entry';
     (() => {
       /* GitHub Pages and Chromium forks may keep index.html longer than the
          versioned JS files. A tiny no-store build probe makes the shell
@@ -52,31 +52,10 @@
   <link rel="stylesheet" href="./css/library-v2.css?v=104.0-draft-bulk" />
   <link rel="stylesheet" href="./css/history-v3.css?v=104.0-draft-bulk" />
   <link rel="stylesheet" href="./css/quick-room-v105.css?v=105.0-quick-room" />
-  <!-- Virtual background assets start downloading with the page. Yandex gets
-       the non-SIMD MediaPipe runtime because its Chromium fork can select the
-       SIMD build but then stall inside the legacy SolutionWasm runtime. -->
+  <!-- MediaPipe background removal is loaded on demand by the video module,
+       after a user enables the virtual background. Do not fetch WASM/models
+       on every teacher or pupil sign-in. -->
   <link rel="preconnect" crossorigin="anonymous" href="https://cdn.jsdelivr.net" />
-  <link rel="preload" as="script" crossorigin="anonymous" href="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js" />
-  <link rel="preload" as="fetch" crossorigin="anonymous" href="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation_landscape.tflite" />
-  <script>
-    (() => {
-      const base='https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/';
-      const ya=/YaBrowser/i.test(navigator.userAgent||'');
-      const stem=ya?'selfie_segmentation_solution_wasm_bin':'selfie_segmentation_solution_simd_wasm_bin';
-      [
-        [stem+'.js','script',''],
-        [stem+'.wasm','fetch','application/wasm']
-      ].forEach(([href,as,type])=>{
-        const link=document.createElement('link');
-        link.rel='preload';
-        link.as=as;
-        link.crossOrigin='anonymous';
-        link.href=base+href;
-        if(type)link.type=type;
-        document.head.appendChild(link);
-      });
-    })();
-  </script>
   <style>
     #mrHelpButton{display:none!important}
     .cloud-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border-radius:999px;background:#edf7f1;color:#18794e;font-size:12px;font-weight:800}
@@ -93,7 +72,7 @@
   <div id="app"><div class="center-page"><div class="auth-card"><div class="brand">Mathroom</div><h1>Загрузка…</h1><p class="muted">Запускаем кабинет.</p></div></div></div><div id="toast" class="toast"></div>
   <script>
     (()=>{
-      const build=window.__MATHROOM_BUILD__||'107.2-topic-counts';
+      const build=window.__MATHROOM_BUILD__||'108.0-fast-entry';
       let lastError='',resourceError='';
       const clean=v=>String(v||'').replace(/https?:\/\/[^\s]+/g,'[url]').slice(0,500);
       const escBoot=v=>String(v||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -132,68 +111,68 @@
       },30000);
     })();
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/mathjs@13.2.3/lib/browser/math.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js" crossorigin="anonymous" data-mr-selfie-segmentation="1"></script>
-  <script src="./config.js"></script>
-  <script src="./js/core.js?v=40.8.0-auth-indexeddb"></script>
-  <script src="./js/board-v320.js?v=61.7-indexeddb-scratch"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjs@13.2.3/lib/browser/math.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <!-- SelfieSegmentation is fetched by ensureVirtualBgLibrary() if needed. -->
+  <script defer src="./config.js"></script>
+  <script defer src="./js/core.js?v=40.8.0-auth-indexeddb"></script>
+  <script defer src="./js/board-v320.js?v=61.7-indexeddb-scratch"></script>
 
-  <script src="./js/peterson-primary-v285.js?v=29.9.3"></script>
-  <script src="./js/peterson-grade2-v287.js?v=29.9.3"></script>
-  <script src="./js/textbooks-5-6-v286.js?v=29.9.3"></script>
-  <script src="./js/textbook-page-map-v294.js?v=29.9.3"></script>
-  <script src="./js/textbook-sync-v294.js?v=29.9.3"></script>
-  <script src="./js/textbook-sync-extra-v2970.js?v=29.9.3"></script>
-  <script src="./js/curriculum-bank-v282.js?v=29.9.3"></script>
-  <script src="./js/curriculum-bank-idempotent-v2990.js?v=29.9.3"></script>
-  <script src="./js/curriculum-7-11-v2972.js?v=29.9.3"></script>
-  <script src="./js/textbook-sync-indexer-v2972.js?v=29.9.3"></script>
-  <script src="./js/textbook-sync-corrector-v2973.js?v=29.9.3"></script>
-  <script src="./js/textbook-sync-corrector-v2974.js?v=29.9.3"></script>
-  <script src="./js/textbook-sync-corrector-v2975.js?v=29.9.3"></script>
+  <script defer src="./js/peterson-primary-v285.js?v=29.9.3"></script>
+  <script defer src="./js/peterson-grade2-v287.js?v=29.9.3"></script>
+  <script defer src="./js/textbooks-5-6-v286.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-page-map-v294.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-sync-v294.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-sync-extra-v2970.js?v=29.9.3"></script>
+  <script defer src="./js/curriculum-bank-v282.js?v=29.9.3"></script>
+  <script defer src="./js/curriculum-bank-idempotent-v2990.js?v=29.9.3"></script>
+  <script defer src="./js/curriculum-7-11-v2972.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-sync-indexer-v2972.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-sync-corrector-v2973.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-sync-corrector-v2974.js?v=29.9.3"></script>
+  <script defer src="./js/textbook-sync-corrector-v2975.js?v=29.9.3"></script>
 
-  <script src="./js/library-sync-preflight-v2972.js?v=29.9.3"></script>
-  <script src="./js/finish-v58.js?v=104.0-draft-bulk"></script>
-  <script src="./js/task-builder-v60.js?v=104.0-draft-bulk"></script>
-  <script src="./js/saved-task-sets-v84.js?v=104.0-draft-bulk"></script>
-  <script src="./js/parallel-variants-v87.js?v=104.0-draft-bulk"></script>
-  <script src="./js/set-recipes-v86.js?v=104.0-draft-bulk"></script>
-  <script src="./js/error-diagnostics-v91.js?v=104.0-draft-bulk"></script>
-  <script src="./js/math-check-v99.js?v=104.0-draft-bulk"></script>
-  <script src="./js/pdf-quality-v92.js?v=104.0-draft-bulk"></script>
-  <script src="./js/pdf-capture-v92.js?v=104.0-draft-bulk"></script>
-  <script src="./js/pdf-layout-v93.js?v=104.0-draft-bulk"></script>
-  <script src="./js/pdf-topics-v93.js?v=104.0-draft-bulk"></script>
-  <script src="./js/pdf-draft-save-v94.js?v=104.0-draft-bulk"></script>
-  <script src="./js/pdf-import-v91.js?v=104.0-draft-bulk"></script>
-  <script src="./js/adaptive-v90.js?v=104.0-draft-bulk"></script>
-  <script src="./js/multi-topic-sets-v85.js?v=104.0-draft-bulk"></script>
-  <script src="./app-v341.js?v=107.3-scratch-safe"></script>
-  <script src="./js/history-v3.js?v=104.0-draft-bulk"></script>
-  <script src="./js/lesson-tools-next.js?v=104.0-draft-bulk"></script>
-  <script src="./js/schedule-v48.js?v=104.0-draft-bulk"></script>
-  <script src="./js/schedule-v48-creator-v3.js?v=104.0-draft-bulk"></script>
-  <script src="./js/lesson-pro-suite.js?v=31.2-lesson-workspace"></script>
-  <script src="./js/ux-v234.js?v=35.0-student-ui-kit"></script>
+  <script defer src="./js/library-sync-preflight-v2972.js?v=29.9.3"></script>
+  <script defer src="./js/finish-v58.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/task-builder-v60.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/saved-task-sets-v84.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/parallel-variants-v87.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/set-recipes-v86.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/error-diagnostics-v91.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/math-check-v99.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/pdf-quality-v92.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/pdf-capture-v92.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/pdf-layout-v93.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/pdf-topics-v93.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/pdf-draft-save-v94.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/pdf-import-v91.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/adaptive-v90.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/multi-topic-sets-v85.js?v=104.0-draft-bulk"></script>
+  <script defer src="./app-v341.js?v=108.0-fast-entry"></script>
+  <script defer src="./js/history-v3.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/lesson-tools-next.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/schedule-v48.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/schedule-v48-creator-v3.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/lesson-pro-suite.js?v=31.2-lesson-workspace"></script>
+  <script defer src="./js/ux-v234.js?v=35.0-student-ui-kit"></script>
 
-  <script src="./js/library-core-v2968.js?v=104.0-draft-bulk"></script>
-  <script src="./js/library-autorec-v2968.js?v=29.9.3"></script>
-  <script src="./js/library-ui-v2968.js?v=104.0-draft-bulk"></script>
-  <script src="./js/library-v2.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/library-core-v2968.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/library-autorec-v2968.js?v=29.9.3"></script>
+  <script defer src="./js/library-ui-v2968.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/library-v2.js?v=104.0-draft-bulk"></script>
   <!-- v30.3: legacy PDF task extraction/review modules intentionally disabled.
        Textbooks remain available as learning materials; task bank import is XLSX-only. -->
   <!-- Retired: legacy bank hydrator eagerly loaded 20k+ rich tasks and froze startup. -->
-  <script src="./js/bank-performance-v2983.js?v=30.2"></script>
-  <script src="./js/xlsx-import-core-v100.js?v=106.5-boolean-parse"></script>
-  <script src="./js/task-bank-xlsx-import-v100.js?v=106.4-sample-preview"></script>
-  <script src="./design-v4.js?v=3.3-board-native-icon-fix"></script>
-  <script src="./js/theme-v1.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/bank-performance-v2983.js?v=30.2"></script>
+  <script defer src="./js/xlsx-import-core-v100.js?v=106.5-boolean-parse"></script>
+  <script defer src="./js/task-bank-xlsx-import-v100.js?v=106.4-sample-preview"></script>
+  <script defer src="./design-v4.js?v=3.3-board-native-icon-fix"></script>
+  <script defer src="./js/theme-v1.js?v=104.0-draft-bulk"></script>
 </body>
 </html>
