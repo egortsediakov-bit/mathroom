@@ -37,6 +37,8 @@ create index if not exists idx_mr_lessons_group on public.lessons(group_id,sched
 
 alter table public.mathroom_groups enable row level security;
 alter table public.mathroom_group_members enable row level security;
+grant select,insert,update,delete on public.mathroom_groups to authenticated;
+grant select,insert,update,delete on public.mathroom_group_members to authenticated;
 
 drop policy if exists mr_groups_teacher on public.mathroom_groups;
 create policy mr_groups_teacher on public.mathroom_groups for all to authenticated
@@ -93,7 +95,8 @@ begin
   end if;
   return new;
 end;
-$$;
+$;
+revoke all on function public.mathroom_group_member_guard() from public;
 drop trigger if exists trg_mathroom_group_member_guard on public.mathroom_group_members;
 create trigger trg_mathroom_group_member_guard
 before insert or update of group_id,student_id
@@ -114,7 +117,8 @@ begin
   end if;
   return new;
 end;
-$$;
+$;
+revoke all on function public.mathroom_group_grade_guard() from public;
 drop trigger if exists trg_mathroom_group_grade_guard on public.mathroom_groups;
 create trigger trg_mathroom_group_grade_guard
 before update of grade on public.mathroom_groups
