@@ -81,3 +81,29 @@ media tokens are issued.
   and review its 19 changed files before any production site release.
 - NO production schema, edge functions, secrets, or live frontend were
   changed during this read-only preflight.
+
+
+## Group pilot preflight update (2026-12-23)
+- Mathroom `main` is now version 108.0 fast-entry (teacher refresh ~2-3 s, user-confirmed).
+- Group PR #16 is still separate, experimental and unmerged.
+- Read-only production metadata confirms `lesson_participants`, `mathroom_groups`
+  and `mathroom_group_members` do not yet exist; `group-video-token` is not deployed.
+- Existing `lessons` recurrence/status/duration fields needed by v109 exist;
+  `students.active/grade/teacher_id` and `board_pages.lesson_id` exist.
+- `cron.job` executes every day; SQL scheduling succeeds, but this proves only
+  that an HTTP request was queued. The Edge Function creates a Google Drive
+  folder for each run, then never records a database file or completion
+  (daily since 2026-11-25). Last marked successful database backup is 2026-11-24.
+- The deployed `drive-backup` implementation accumulates all records from
+  40+ tables, serializes and compresses one large JSON payload before uploading.
+  Worker timeout/resource exhaustion is plausible but not yet proven.
+  **Do not represent daily backup jobs as recoverable snapshots.**
+- For a safe production group migration, independently create a verified
+  PostgreSQL logical backup (at minimum all of `public`) using pg_dump/pg_restore,
+  store the copy securely, and test restore in an isolated database.
+  Supabase Free has no automatic managed daily database backups.
+- Previous `drive-backup` also contains automatic cleanup of unreferenced
+  board media after its backup; do NOT manually invoke it until its data
+  completeness and deletion conditions are reviewed.
+- No production database migrations, Edge functions, or LiveKit secrets were
+  changed in this preflight. Existing one-to-one lessons remain untouched.
