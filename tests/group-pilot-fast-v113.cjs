@@ -32,6 +32,9 @@ assert(token.includes('LIVEKIT_PILOT_LESSON_IDS'),'server-side pilot allowlist m
 const a=read('supabase/migrations/20261218130000_group_lessons_v108.sql');
 const b=read('supabase/migrations/20261218173000_persistent_learning_groups_v109.sql');
 assert(a.includes('as $group_capacity_guard$'),'SQL function delimiter broken');
+assert(!a.includes('create policy mr_group_lessons_student'),'guest direct lesson row access is unsafe');
+assert(!a.includes("'public_summary', l.public_summary"),'primary pupil summary must not reach group guests');
+assert(!a.includes("'homework_plan', l.homework_plan"),'primary pupil homework must not reach group guests');
 assert(a.includes('grant select,insert,update,delete on public.lesson_participants to authenticated;'));
 assert(b.includes('grant select,insert,update,delete on public.mathroom_groups to authenticated;'));
 assert(b.includes('grant select,insert,update,delete on public.mathroom_group_members to authenticated;'));
