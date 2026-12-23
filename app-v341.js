@@ -170,14 +170,14 @@ let teacherFullReady=false,teacherFullLoadPromise=null;
 async function loadTeacherQuick(){
   teacherFullReady=false;
   const reqs=await Promise.all([
-    sb.from('students').select('*').order('created_at'),
-    sb.from('lessons').select('*,students(name,grade),topics(title)').order('scheduled_at',{ascending:true}),
-    sb.from('homeworks').select('*,students(name,grade),topics(title)').order('created_at',{ascending:false}),
-    sb.from('tests').select('*,students(name,grade),topics(title)').order('created_at',{ascending:false})
+    sb.from('students').select('id,name,grade,active,teacher_id,group_name,access_token').order('created_at'),
+    sb.from('lessons').select('id,teacher_id,student_id,topic_id,scheduled_at,duration_minutes,status,started_at,completed_at,lesson_type,students(name,grade),topics(title)').order('scheduled_at',{ascending:true}),
+    sb.from('homeworks').select('id,student_id,status,due_at,revision_requested_at').order('created_at',{ascending:false})
   ]);
   const err=reqs.find(x=>x.error)?.error;
   if(err)throw err;
-  [S.students,S.lessons,S.homeworks,S.tests]=reqs.map(x=>x.data||[]);
+  [S.students,S.lessons,S.homeworks]=reqs.map(x=>x.data||[]);
+  S.tests=[];
   // Do not display another teacher's old in-memory bank data during re-login.
   S.topics=[];S.exercises=[];S.versions=[];S.sharedMaterials=[];
   S.textbooks=[];S.textbookLinks=[];S.teacherTextbookLibrary=[];
@@ -198,12 +198,16 @@ async function ensureTeacherFullyLoaded(){
 // Finishing large datasets does not prevent the teacher dashboard painting.
 function warmTeacherData(){
   if(teacherFullReady||teacherFullLoadPromise)return;
-  setTimeout(()=>{
-    if(!S.user||S.access)return;
+  const work=()=>{
+    if(!S.user||S.access||teacherFullReady||teacherFullLoadPromise)return;
     ensureTeacherFullyLoaded()
       .then(()=>{if(S.user&&!S.bankLargeMode)syncCurriculumBank();})
       .catch(e=>console.warn('[Mathroom background data]',e));
-  },300);
+  };
+  // Give the browser a chance to paint the dashboard before opening heavy
+  // queries. requestIdleCallback is optional (Yandex/older Chromium fallback).
+  if(typeof requestIdleCallback==='function')requestIdleCallback(work,{timeout:2500});
+  else setTimeout(work,1800);
 }
 async function withTeacherFullData(action){
   if(!teacherFullReady){
