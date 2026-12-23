@@ -126,10 +126,11 @@ $$;
 revoke all on function public.mathroom_is_group_participant(uuid) from public;
 grant execute on function public.mathroom_is_group_participant(uuid) to authenticated;
 
--- Only the invited student can read their group lesson.
+-- Never expose the entire lessons row to invited pupils: it can contain
+-- notes or other details about the primary pupil. RLS is row-based, not
+-- column-based. Only the curated RPC mathroom_my_group_lessons() returns
+-- safe lesson fields to guests. Existing primary-pupil RLS remains intact.
 drop policy if exists mr_group_lessons_student on public.lessons;
-create policy mr_group_lessons_student on public.lessons
-for select to authenticated using (public.mathroom_is_group_participant(id));
 
 -- The lesson board is scoped by lesson_id; never grant access to the primary
 -- student's private, persistent board (where lesson_id IS NULL).
@@ -217,8 +218,6 @@ as $$
       'status', l.status,
       'started_at', l.started_at,
       'completed_at', l.completed_at,
-      'public_summary', l.public_summary,
-      'homework_plan', l.homework_plan,
       'is_group', true,
       'topics', case when t.id is null then null
                      else jsonb_build_object('title', t.title) end
