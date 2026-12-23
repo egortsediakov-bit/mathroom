@@ -1,0 +1,46 @@
+/* Mathroom groups v109 — compact, accessible teacher management. */
+.mr-groups-page{display:grid;gap:22px;max-width:1180px}
+.mr-groups-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.mr-groups-heading h2{margin:0 0 6px;font-size:clamp(23px,2.4vw,31px);letter-spacing:-.03em}
+.mr-groups-heading p{margin:0}
+.mr-group-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:15px;align-items:stretch}
+.mr-group-card{display:flex;flex-direction:column;gap:10px;min-width:0}
+.mr-group-card h3{margin:7px 0 0;font-size:20px;line-height:1.28;overflow-wrap:anywhere}
+.mr-group-card-title{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.mr-group-card .muted,.mr-group-card-members{margin:0}
+.mr-group-card-members{line-height:1.5;overflow-wrap:anywhere;flex:1}
+.mr-group-capacity{display:inline-flex;justify-content:center;align-items:center;padding:7px 10px;border-radius:12px;font-weight:800;font-variant-numeric:tabular-nums;background:rgba(237,89,26,.1);color:var(--koto-orange,#ed591a);white-space:nowrap}
+.mr-group-card .actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.mr-group-card.archived{opacity:.68}
+.mr-group-editor{display:grid;gap:13px;max-width:760px}
+.mr-group-editor>h2{margin:0}
+.mr-group-editor>.muted{margin:0;line-height:1.55}
+.mr-group-editor .field{display:grid;gap:6px;min-width:0}
+.mr-group-editor form{display:grid;gap:13px}
+.mr-group-editor .grid.cols2{gap:12px}
+.mr-group-editor input,.mr-group-editor select,.mr-group-editor textarea{width:100%;max-width:100%;box-sizing:border-box}
+.mr-group-student-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:7px}
+#mrGroupMemberCount{font-variant-numeric:tabular-nums;font-weight:800}
+.mr-group-student-list{border:1px solid var(--line,#e6e5e2);border-radius:14px;max-height:300px;overflow:auto;padding:6px;display:grid;gap:2px}
+.mr-group-student-choice{display:grid;grid-template-columns:auto 34px minmax(0,1fr);align-items:center;gap:12px;padding:9px;border-radius:10px;cursor:pointer}
+.mr-group-student-choice:hover{background:var(--surface-2,#f8f6f3)}
+.mr-group-student-choice.is-disabled{opacity:.45;cursor:not-allowed}
+.mr-group-student-choice input{width:17px;height:17px;accent-color:var(--koto-orange,#ed591a)}
+.mr-group-student-choice b{display:block;font-size:14px}
+.mr-group-student-choice small{font-size:12px;opacity:.72}
+.mr-group-student-avatar{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#ffe5d7;color:#9e3e1a;font-weight:800}
+.mr-group-invites{display:grid;gap:8px}
+.mr-group-invite{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line,#e6e5e2);border-radius:11px}
+.mr-sc-lesson-kind{padding-bottom:8px}
+.mr-sch48-create-student-panel .mr-sc-lesson-kind select,
+.mr-sch48-create-student-panel .mr-sc-group-field select{display:block;width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line,#e5e2dd);background:var(--surface,#fff);color:inherit;border-radius:12px;font:inherit}
+.mr-sch48-create-student-panel .mr-sc-group-field{display:grid;gap:8px}
+.mr-sch48-create-student-panel .mr-sc-group-field[style*="display: none"]{display:none!important}
+.mr-sch48-create-student-panel .mr-sc-group-field .btn{width:max-content;max-width:100%}
+@media(max-width:680px){
+  .mr-groups-heading{align-items:stretch}
+  .mr-groups-heading button{width:100%}
+  .mr-group-cards{grid-template-columns:1fr}
+  .mr-group-editor .grid.cols2{grid-template-columns:1fr}
+  .mr-group-invite{align-items:flex-start;flex-direction:column}
+}
