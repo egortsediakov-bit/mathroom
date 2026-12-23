@@ -17,6 +17,8 @@ create table if not exists public.lesson_participants (
 );
 create index if not exists idx_mr_lesson_participants_student on public.lesson_participants(student_id, lesson_id);
 alter table public.lesson_participants enable row level security;
+-- RLS is not a substitute for Data API grants on new tables.
+grant select,insert,update,delete on public.lesson_participants to authenticated;
 
  
 -- One teacher (lessons.teacher_id) and up to SEVEN students per room:
@@ -70,6 +72,7 @@ begin
   return new;
 end;
 $group_capacity_guard$;
+revoke all on function public.mathroom_group_capacity_guard() from public;
 
 drop trigger if exists trg_mathroom_group_capacity on public.lesson_participants;
 create trigger trg_mathroom_group_capacity
