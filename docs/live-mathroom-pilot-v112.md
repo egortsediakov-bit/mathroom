@@ -1,6 +1,6 @@
 # Pilot LiveKit on the existing Mathroom domain (no staging website)
 
-Status: preparatory source changes only. Main branch and live Supabase have NOT been changed.
+Status: compatible group pilot prepared on the standalone `feature/group-pilot-fast-v113` branch. Live Mathroom site and production group tables remain unchanged; read-only safety preflight and an isolated backup function were previously performed separately.
 
 ## Deployment idea
 The real Mathroom URL remains unchanged. To reduce risk to existing
@@ -22,10 +22,11 @@ media tokens are issued.
 
 ## Order to enable on the existing Mathroom (NOT performed)
 1. Back up the current Supabase database and record the main GitHub commit.
-2. Validate and apply the three SQL group migrations on a disposable DB
-   FIRST, checking RLS and rollback; production application must be
-   separately planned. This pilot does not require the CRM sync Edge
-   Function or enabling the CRM feature flag.
+2. Validate and apply ONLY the two independent group SQL migrations
+   (v108 lesson participants; v109 persistent groups) on a disposable DB
+   FIRST, checking RLS and rollback. CRM migration v110 and CRM sync are
+   deliberately excluded from this first pilot. Apply to production only
+   after a verified recoverable backup and explicit release approval.
 3. Install LiveKit on the existing Selectel host without Docker and
    without restarting/replacing coturn. Keep existing TURN ports intact.
 4. Configure `rtc.udp_port: 7882`, `rtc.tcp_port: 7881`, and the
@@ -107,3 +108,11 @@ media tokens are issued.
   completeness and deletion conditions are reviewed.
 - No production database migrations, Edge functions, or LiveKit secrets were
   changed in this preflight. Existing one-to-one lessons remain untouched.
+
+## Fast-entry compatibility refresh (2026-12-23)
+- Integrated the group UI into existing Mathroom fast-entry v108 and kept all static modules deferred.
+- Initial dashboard avoids querying group tables; they are fetched with the full teacher workspace when needed.
+- Removed mandatory `mathroom_group_slots` query: first pilot needs only v108 + v109, not CRM v110.
+- Added explicit authenticated Data API grants and privilege revocations for privileged group trigger functions.
+- Branch-only smoke tests check code syntax, resource paths, boot performance guardrails, and server-side video pilot allowlist.
+- Group media and schema **not yet tested end to end**; pilot lesson IDs and secrets are not yet provisioned.
