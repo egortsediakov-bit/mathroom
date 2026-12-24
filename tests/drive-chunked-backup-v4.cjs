@@ -50,4 +50,27 @@ assert(manifest.includes('await unpack(await download(file,bearer),crypt)'),
   'encrypted manifest must be downloaded and decrypted before success');
 assert(!manifest.includes('storage.from(bucket).remove('),
   'must not delete current Storage objects');
+const schema=fs.readFileSync(path.join(__dirname,
+  '../supabase/functions/schema-catalog-backup-v1/index.ts'),'utf8');
+assert(schema.includes('req.headers.get("x-backup-secret")'),'schema snapshot requires secret');
+assert(schema.includes('encrypted_schema_catalog_verified:true'),'schema archive verification missing');
+assert(schema.includes('await decode(await readFile(fileId,token),key)'),
+  'must actually decrypt downloaded schema archive');
+assert(schema.includes('executable_pg_dump:false'),
+  'do not mistake catalog inventory for pg_dump');
+const catalog=fs.readFileSync(path.join(__dirname,
+  '../supabase/backup/schema_catalog_readonly_v1.sql'),'utf8');
+for(const part of ['pg_get_functiondef','pg_get_constraintdef','pg_get_indexdef',
+  'pg_get_triggerdef','pg_policies','role_table_grants','storage.buckets']){
+  assert(catalog.includes(part),'catalog metadata missing: '+part);
+}
+const auth=fs.readFileSync(path.join(__dirname,
+  '../supabase/functions/auth-user-index-v1/index.ts'),'utf8');
+assert(auth.includes('req.headers.get("x-backup-secret")'),'Auth index requires secret');
+assert(auth.includes('client.auth.admin.listUsers'),'only admin list user metadata');
+assert(auth.includes('await decrypt(await download(file,token),secretKey)'),
+  'Auth inventory must be decrypted for verification');
+assert(auth.includes('includes_password_hashes:false')&&
+       auth.includes('full_auth_restore_possible:false'),
+  'Auth inventory must never be confused with real auth DB backup');
 console.log('PASS drive-backup-v4 source safety tests:',tables.length,'application tables');
