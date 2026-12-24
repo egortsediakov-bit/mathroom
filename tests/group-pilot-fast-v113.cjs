@@ -33,6 +33,21 @@ const a=read('supabase/migrations/20261218130000_group_lessons_v108.sql');
 const b=read('supabase/migrations/20261218173000_persistent_learning_groups_v109.sql');
 assert(a.includes('as $group_capacity_guard$'),'SQL function delimiter broken');
 assert(a.includes('join public.students st on st.id = ss.student_id and st.active = true'),
+  'invited student must be active');
+assert(a.includes('and st.teacher_id = l.teacher_id'),
+  'a transferred pupil must not read group lessons');
+assert(a.includes("join public.students st on st.id = ss.student_id\n    and st.active = true and st.teacher_id = l.teacher_id"),
+  'student-safe group list RPC must exclude inactive and transferred students');
+for (const migration of [a,b]) {
+  if (/revoke all on function public\.[^\n]+ from public;/.test(migration)) {
+    throw new Error('incomplete Supabase default function EXECUTE revoke');
+  }
+}
+assert(a.includes('from public, anon, authenticated;') &&
+       b.includes('from public, anon, authenticated;'),
+  'explicit Supabase role grants must be revoked before safe RPC regrants');
+
+assert(a.includes('join public.students st on st.id = ss.student_id and st.active = true'),
   'inactive invited pupils must not retain lesson access');
 assert(a.includes('and st.teacher_id = l.teacher_id'),
   'invitees must still belong to lesson teacher');
