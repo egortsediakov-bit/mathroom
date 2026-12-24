@@ -72,7 +72,7 @@ begin
   return new;
 end;
 $group_capacity_guard$;
-revoke all on function public.mathroom_group_capacity_guard() from public;
+revoke all on function public.mathroom_group_capacity_guard() from public, anon, authenticated;
 
 drop trigger if exists trg_mathroom_group_capacity on public.lesson_participants;
 create trigger trg_mathroom_group_capacity
@@ -125,7 +125,7 @@ as $$
       and st.teacher_id = l.teacher_id
   );
 $$;
-revoke all on function public.mathroom_is_group_participant(uuid) from public;
+revoke all on function public.mathroom_is_group_participant(uuid) from public, anon, authenticated;
 grant execute on function public.mathroom_is_group_participant(uuid) to authenticated;
 
 -- Never expose the entire lessons row to invited pupils: it can contain
@@ -233,7 +233,7 @@ as $$
   where ss.auth_user_id = auth.uid()
     and (l.student_id = ss.student_id or lp.student_id is not null);
 $$;
-revoke all on function public.mathroom_my_group_lessons() from public;
+revoke all on function public.mathroom_my_group_lessons() from public, anon, authenticated;
 grant execute on function public.mathroom_my_group_lessons() to authenticated;
 
 commit;
