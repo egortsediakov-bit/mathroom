@@ -96,7 +96,7 @@ begin
   return new;
 end;
 $group_member_guard$;
-revoke all on function public.mathroom_group_member_guard() from public;
+revoke all on function public.mathroom_group_member_guard() from public, anon, authenticated;
 drop trigger if exists trg_mathroom_group_member_guard on public.mathroom_group_members;
 create trigger trg_mathroom_group_member_guard
 before insert or update of group_id,student_id
@@ -118,7 +118,7 @@ begin
   return new;
 end;
 $group_grade_guard$;
-revoke all on function public.mathroom_group_grade_guard() from public;
+revoke all on function public.mathroom_group_grade_guard() from public, anon, authenticated;
 drop trigger if exists trg_mathroom_group_grade_guard on public.mathroom_groups;
 create trigger trg_mathroom_group_grade_guard
 before update of grade on public.mathroom_groups
@@ -213,7 +213,7 @@ begin
 end;
 $$;
 
-revoke all on function public.mathroom_create_group_lessons(uuid,uuid,timestamptz,integer,integer,integer,boolean) from public;
+revoke all on function public.mathroom_create_group_lessons(uuid,uuid,timestamptz,integer,integer,integer,boolean) from public, anon, authenticated;
 grant execute on function public.mathroom_create_group_lessons(uuid,uuid,timestamptz,integer,integer,integer,boolean) to authenticated;
 
 
@@ -281,7 +281,7 @@ begin
   return v_id;
 end;
 $$;
-revoke all on function public.mathroom_save_group(uuid,text,integer,text,text,uuid[]) from public;
+revoke all on function public.mathroom_save_group(uuid,text,integer,text,text,uuid[]) from public, anon, authenticated;
 grant execute on function public.mathroom_save_group(uuid,text,integer,text,text,uuid[]) to authenticated;
 
 commit;
