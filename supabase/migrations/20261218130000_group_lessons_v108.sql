@@ -116,11 +116,13 @@ as $$
   select auth.uid() is not null and exists (
     select 1
     from public.student_sessions ss
+    join public.students st on st.id = ss.student_id and st.active = true
     join public.lesson_participants lp on lp.student_id = ss.student_id
     join public.lessons l on l.id = lp.lesson_id
     where ss.auth_user_id = auth.uid()
       and lp.lesson_id = p_lesson_id
       and l.is_group
+      and st.teacher_id = l.teacher_id
   );
 $$;
 revoke all on function public.mathroom_is_group_participant(uuid) from public;
