@@ -63,7 +63,7 @@ with check (
 create or replace function public.mathroom_group_member_guard()
 returns trigger language plpgsql security definer
 set search_path=public,pg_temp
-as $$
+as $group_member_guard$
 declare
   v_teacher uuid;
   v_grade integer;
@@ -95,7 +95,7 @@ begin
   end if;
   return new;
 end;
-$;
+$group_member_guard$;
 revoke all on function public.mathroom_group_member_guard() from public;
 drop trigger if exists trg_mathroom_group_member_guard on public.mathroom_group_members;
 create trigger trg_mathroom_group_member_guard
@@ -106,7 +106,7 @@ for each row execute function public.mathroom_group_member_guard();
 create or replace function public.mathroom_group_grade_guard()
 returns trigger language plpgsql security definer
 set search_path=public,pg_temp
-as $$
+as $group_grade_guard$
 begin
   if new.grade is distinct from old.grade and exists (
     select 1 from public.mathroom_group_members gm
@@ -117,7 +117,7 @@ begin
   end if;
   return new;
 end;
-$;
+$group_grade_guard$;
 revoke all on function public.mathroom_group_grade_guard() from public;
 drop trigger if exists trg_mathroom_group_grade_guard on public.mathroom_groups;
 create trigger trg_mathroom_group_grade_guard
