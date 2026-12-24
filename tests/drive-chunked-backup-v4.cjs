@@ -26,4 +26,14 @@ assert(src.includes('No DDL, roles, auth schema or Storage') ||
        'limitations must remain in manifest');
 assert(!src.includes('auth.admin.deleteUser')&&!src.includes('.storage.remove('),
   'must not delete app content');
+const storage=fs.readFileSync(path.join(__dirname,
+  '../supabase/functions/storage-archive-verify-v1/index.ts'),'utf8');
+assert(storage.includes('req.headers.get("x-backup-secret")'),'storage probe must require a secret');
+assert(storage.includes('admin.storage.from(bucket).download(name)'),'verify source object');
+assert(storage.includes('backup_storage_items'),'read only indexed backup object');
+assert(storage.includes('record.drive_file_id'),'verify expected Drive file reference');
+assert(storage.includes('crypto.subtle.decrypt'),'decrypt AES-GCM archive');
+assert(storage.includes('await sha256(plain)!==liveHash'),'compare archive bytes with live SHA');
+assert(!storage.includes('.remove(')&&!storage.includes('.delete('),
+  'must not remove Storage or Drive objects');
 console.log('PASS drive-backup-v4 source safety tests:',tables.length,'application tables');
