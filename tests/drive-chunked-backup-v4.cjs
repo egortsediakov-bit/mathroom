@@ -36,4 +36,18 @@ assert(storage.includes('crypto.subtle.decrypt'),'decrypt AES-GCM archive');
 assert(storage.includes('await sha256(plain)!==liveHash'),'compare archive bytes with live SHA');
 assert(!storage.includes('.remove(')&&!storage.includes('.delete('),
   'must not remove Storage or Drive objects');
+const manifest=fs.readFileSync(path.join(__dirname,
+  '../supabase/functions/storage-archive-index-v1/index.ts'),'utf8');
+assert(manifest.includes('req.headers.get("x-backup-secret")'),
+  'current Storage archive index must require server secret');
+assert(manifest.includes('client.storage.from(bucket).list(prefix'),
+  'index must enumerate active current storage objects');
+assert(manifest.includes('current_file_differs_from_archive_index'),
+  'index must reject stale archive metadata');
+assert(manifest.includes('verifyDriveObjects'),
+  'Drive object metadata must be checked');
+assert(manifest.includes('await unpack(await download(file,bearer),crypt)'),
+  'encrypted manifest must be downloaded and decrypted before success');
+assert(!manifest.includes('storage.from(bucket).remove('),
+  'must not delete current Storage objects');
 console.log('PASS drive-backup-v4 source safety tests:',tables.length,'application tables');
