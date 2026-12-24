@@ -29,8 +29,28 @@ Deno.serve(async (req: Request) => {
     });
     const rooms=await api.room.listRooms([]);
     if(!Array.isArray(rooms))throw Error("unexpected_livekit_api_response");
+    // Temporary isolated room exercises the same server-side API that
+    // group-video-token will use. This room never appears in Mathroom.
+    const ephemeral="mr-preflight-"+crypto.randomUUID();
+    let created=false;
+    try {
+      const room=await api.room.createRoom({
+        name:ephemeral,maxParticipants:8,emptyTimeout:60
+      });
+      created=true;
+      const listed=await api.room.listRooms([ephemeral]);
+      if(room?.name!==ephemeral || listed.length!==1 ||
+         Number(listed[0].maxParticipants)!==8) {
+        throw Error("room_verification_failed");
+      }
+    } finally {
+      if(created)await api.room.deleteRoom(ephemeral);
+    }
+    const after=await api.room.listRooms([ephemeral]);
+    if(after.length!==0)throw Error("test_room_cleanup_failed");
     return reply(200,{ok:true,configured:true,server_api_ok:true,
-      read_only:true});
+      temp_room_created:true,max_participants:8,
+      temp_room_deleted:true,students_affected:false});
   }catch(e) {
     // Don't include raw exception details: they may contain backend URLs
     // or auth metadata. This endpoint is only for connectivity validation.
