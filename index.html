@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-    window.__MATHROOM_BUILD__='108.0-fast-entry';
+    window.__MATHROOM_BUILD__='113.0-group-fast-pilot';
     (() => {
       /* GitHub Pages and Chromium forks may keep index.html longer than the
          versioned JS files. A tiny no-store build probe makes the shell
@@ -52,6 +52,8 @@
   <link rel="stylesheet" href="./css/library-v2.css?v=104.0-draft-bulk" />
   <link rel="stylesheet" href="./css/history-v3.css?v=104.0-draft-bulk" />
   <link rel="stylesheet" href="./css/quick-room-v105.css?v=105.0-quick-room" />
+  <link rel="stylesheet" href="./css/groups-v109.css?v=113.0-group-fast-pilot" />
+  <link rel="stylesheet" href="./css/group-video-v111.css?v=113.0-group-fast-pilot" />
   <!-- MediaPipe background removal is loaded on demand by the video module,
        after a user enables the virtual background. Do not fetch WASM/models
        on every teacher or pupil sign-in. -->
@@ -72,7 +74,7 @@
   <div id="app"><div class="center-page"><div class="auth-card"><div class="brand">Mathroom</div><h1>Загрузка…</h1><p class="muted">Запускаем кабинет.</p></div></div></div><div id="toast" class="toast"></div>
   <script>
     (()=>{
-      const build=window.__MATHROOM_BUILD__||'108.0-fast-entry';
+      const build=window.__MATHROOM_BUILD__||'113.0-group-fast-pilot';
       let lastError='',resourceError='';
       const clean=v=>String(v||'').replace(/https?:\/\/[^\s]+/g,'[url]').slice(0,500);
       const escBoot=v=>String(v||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -122,7 +124,7 @@
   <!-- SelfieSegmentation is fetched by ensureVirtualBgLibrary() if needed. -->
   <script defer src="./config.js"></script>
   <script defer src="./js/core.js?v=40.8.0-auth-indexeddb"></script>
-  <script defer src="./js/board-v320.js?v=61.7-indexeddb-scratch"></script>
+  <script defer src="./js/board-v320.js?v=113.0-group-fast-pilot"></script>
 
   <script defer src="./js/peterson-primary-v285.js?v=29.9.3"></script>
   <script defer src="./js/peterson-grade2-v287.js?v=29.9.3"></script>
@@ -154,10 +156,10 @@
   <script defer src="./js/pdf-import-v91.js?v=104.0-draft-bulk"></script>
   <script defer src="./js/adaptive-v90.js?v=104.0-draft-bulk"></script>
   <script defer src="./js/multi-topic-sets-v85.js?v=104.0-draft-bulk"></script>
-  <script defer src="./app-v341.js?v=108.0-fast-entry"></script>
+  <script defer src="./app-v341.js?v=113.0-group-fast-pilot"></script>
   <script defer src="./js/history-v3.js?v=104.0-draft-bulk"></script>
-  <script defer src="./js/lesson-tools-next.js?v=104.0-draft-bulk"></script>
-  <script defer src="./js/schedule-v48.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/lesson-tools-next.js?v=113.0-group-fast-pilot"></script>
+  <script defer src="./js/schedule-v48.js?v=113.0-group-fast-pilot"></script>
   <script defer src="./js/schedule-v48-creator-v3.js?v=104.0-draft-bulk"></script>
   <script defer src="./js/lesson-pro-suite.js?v=31.2-lesson-workspace"></script>
   <script defer src="./js/ux-v234.js?v=35.0-student-ui-kit"></script>
@@ -174,5 +176,7 @@
   <script defer src="./js/task-bank-xlsx-import-v100.js?v=106.4-sample-preview"></script>
   <script defer src="./design-v4.js?v=3.3-board-native-icon-fix"></script>
   <script defer src="./js/theme-v1.js?v=104.0-draft-bulk"></script>
+  <script defer src="./js/groups-v109.js?v=113.0-group-fast-pilot"></script>
+  <script defer src="./js/group-video-v111.js?v=113.0-group-fast-pilot"></script>
 </body>
 </html>

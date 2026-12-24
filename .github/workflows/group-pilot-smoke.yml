@@ -1,0 +1,28 @@
+name: Group pilot smoke checks
+on:
+  push:
+    branches: [feature/group-pilot-fast-v113]
+  pull_request:
+    branches: [main]
+    paths:
+      - "app-v341.js"
+      - "js/**"
+      - "index.html"
+      - "build.json"
+      - "css/**"
+      - "supabase/migrations/**"
+      - "supabase/functions/group-video-token/**"
+      - "tests/group-pilot-fast-v113.cjs"
+      - ".github/workflows/group-pilot-smoke.yml"
+permissions:
+  contents: read
+jobs:
+  static-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate group pilot and fast entry
+        run: node tests/group-pilot-fast-v113.cjs

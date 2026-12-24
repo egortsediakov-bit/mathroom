@@ -38,7 +38,7 @@
   }
   function sameDay(a,b){return a&&b&&a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate()}
   function clock(v){return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
-  function studentName(l){return l.students?.name||S.students?.find(x=>String(x.id)===String(l.student_id))?.name||'Ученик'}
+  function studentName(l){return (l.is_group&&l.group_id?S.groups?.find(g=>String(g.id)===String(l.group_id))?.name:'')||l.students?.name||S.students?.find(x=>String(x.id)===String(l.student_id))?.name||'Ученик'}
   function topicName(l){return l.topics?.title||S.topics?.find(x=>String(x.id)===String(l.topic_id))?.title||'Без темы'}
   function studentFor(l){return S.students?.find(x=>String(x.id)===String(l.student_id))||null}
   function statusMeta(l){
@@ -213,8 +213,8 @@
     return `<article class="mr-sch48-day-row ${status}" data-v48-row="${esc(id)}">
       <div class="mr-sch48-row-time"><b>${clock(l.scheduled_at)}</b><span>${Number(l.duration_minutes||60)} мин</span></div>
       <div class="mr-sch48-row-line"><i></i></div>
-      <div class="mr-sch48-row-main"><span class="mr-sch48-row-icon">${icon(st?.group_name?'people':'book')}</span><div><strong>${esc(studentName(l))}</strong><small>${esc(topicName(l))}</small><em class="mr-sch48-status ${status}">${esc(label)}</em></div></div>
-      <div class="mr-sch48-row-meta"><b>${st?.grade?esc(st.grade)+' класс':'Индивидуально'}</b><small>${l.recurrence_series_id?'Повторяющееся занятие':'Индивидуальный урок'}</small></div>
+      <div class="mr-sch48-row-main"><span class="mr-sch48-row-icon">${icon(l.is_group?'people':'book')}</span><div><strong>${esc(studentName(l))}</strong><small>${esc(topicName(l))}</small><em class="mr-sch48-status ${status}">${esc(label)}</em></div></div>
+      <div class="mr-sch48-row-meta"><b>${st?.grade?esc(st.grade)+' класс':'Индивидуально'}</b><small>${l.is_group?'Групповой урок':l.recurrence_series_id?'Повторяющееся занятие':'Индивидуальный урок'}</small></div>
       <div class="mr-sch48-row-actions">${canMove?`<button class="ghost" data-v48-proxy="[data-cal-move='${esc(id)}']">Перенести</button>`:''}${canStart?`<button class="primary" data-v48-proxy="[data-cal-start='${esc(id)}']">${l.status==='in_progress'?'Продолжить':'Начать'}</button>`:''}${canDelete?`<button class="more" data-v48-proxy="[data-cal-delete='${esc(id)}']" title="Удалить">•••</button>`:''}</div>
     </article>`;
   }
@@ -431,6 +431,8 @@
     const form=create.querySelector('#mrScheduleCreate');if(!form)return;
     create.classList.add('mr-sch48-create-panel','mr-sch48-create-v3');
 
+    const kindField=form.querySelector('#mrScLessonKind')?.closest('.field');
+    const groupField=form.querySelector('#mrScGroup')?.closest('.field');
     const studentField=form.querySelector('#mrScStudent')?.closest('.field');
     const topicField=form.querySelector('#mrScTopic')?.closest('.field');
     const whenField=form.querySelector('#mrScWhen')?.closest('.field');
@@ -473,8 +475,10 @@
     details.append(rowTop,rowMid,rowBottom);
 
     const studentPanel=document.createElement('div');studentPanel.className='mr-sch48-create-student-panel';
-    studentPanel.innerHTML=`<div class="mr-sch48-create-panel-title"><span>${icon('people')}</span><div><b>Кому занятие?</b><small>Найди ученика по имени, классу или группе</small></div></div>`;
+    studentPanel.innerHTML=`<div class="mr-sch48-create-panel-title"><span>${icon('people')}</span><div><b>Кому занятие?</b><small>Выберите индивидуальный или групповой формат</small></div></div>`;
+    if(kindField)studentPanel.append(kindField);
     studentPanel.append(studentField);
+    if(groupField)studentPanel.append(groupField);
 
     const body=document.createElement('div');body.className='mr-sch48-create-body';
     body.append(studentPanel,details);
