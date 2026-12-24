@@ -1,0 +1,53 @@
+# Mathroom v4 chunked backup — pilot only (2026-12-24)
+
+## Status
+- New isolated Edge Function: `drive-backup-chunks-v4`, `verify_jwt=false` **but requires the existing secret-protected server-only header** `x-backup-secret`.
+- Old scheduled `drive-backup` and its cron job #2 have not been disabled or changed.
+- No lesson, teacher, pupil, video or CRM tables are modified. Only `public.backup_runs` is used for progress bookkeeping.
+- A four-table smoke run completed successfully on 2026-12-24: four individually encrypted pages, 245 rows, Drive download-and-decrypt verification of each page, verified encrypted manifest and `backup_runs.status=success` with `phase=v4_public_data_parts_verified`.
+- No unauthenticated access: a POST request without the shared server-side secret returned HTTP 403.
+- An independent full-mode **application-data export** was started, covering 56 public tables (only `backup_runs` and `backup_storage_items` are intentionally omitted as backup bookkeeping). One verified page from `exercises` was processed before automatic steps began.
+- A bounded, separate pg_cron job #7, `mathroom-v4-full-export-progress`, runs every minute **only while** a `v4:full:%` run is active and less than 12 hours old. It reuses the already configured cron job #2 secret header dynamically (the secret itself is not copied into GitHub or the new job SQL). It does no network request when no eligible run exists.
+- Job #7 must be reviewed/removed after the export is complete, and must not be treated as a permanent, monitored daily backup service.
+
+## Inspect without exposing data or secrets
+```sql
+select started_at,finished_at,status,phase,tables_count,rows_count,iteration,
+       manifest_file_id is not null as manifest_present,
+       last_progress_at,error
+from public.backup_runs
+where phase like 'v4:%' or phase='v4_public_data_parts_verified'
+order by started_at desc limit 10;
+
+select jobid,jobname,schedule,active
+from cron.job
+where jobid in (2,7);
+```
+
+## Stop automatic steps
+```sql
+select cron.unschedule('mathroom-v4-full-export-progress');
+```
+
+This only stops **future** scheduled steps; it does not delete already encrypted files or application records. Do not remove old daily backup job #2 until its replacement has been fully validated and a successful recoverability rehearsal has been completed.
+
+## Crypto and checkpoint format
+- Each page is sorted by the table's primary key and read in increments of at most 150 rows.
+- JSON is gzip-compressed, then AES-256-GCM encrypted with the existing `BACKUP_ENCRYPTION_KEY_B64`; per-page random IV.
+- File header `MATHCHNK4`, then 12-byte IV and ciphertext with authentication tag.
+- Each uploaded page is **downloaded, decrypted and SHA-256 verified** before updating the run's `phase` and `rows_count`. This is a byte-level archive check, not an actual database restoration.
+- A crash before checkpoint update can reuse the already uploaded page if its checksum matches; changed source data at the same offset causes a safe error instead of silently substituting different data.
+- Encrypted final manifest lists Drive part IDs, counts, source tables and checksums, and is verified before `status=success`.
+
+## Important limitations — NOT a full backup
+1. Data export is **not transactionally consistent** across tables or pages; active writes can shift offset pagination, introducing duplicates or omissions.
+2. **No SQL schema/DDL, indexes, triggers, RLS/grants, PostgreSQL roles, Supabase Auth users, Storage objects, or full restore procedure.** No proven disaster recovery from this mechanism.
+3. Though a scope-specific DB data manifest is saved in `backup_runs.database_file_id`, it is **not a single pg_dump archive**.
+4. Production group migrations must remain blocked until a complete restorable backup (e.g. `pg_dump` plus Auth/Storage inventory), actual restore test and rollback plan are available.
+5. The existing Storage archival index has 42 current objects with previously recorded encrypted archive IDs; metadata comparisons should use millisecond precision, as the deployed JavaScript does via `Date.getTime()`. Metadata equivalence **does not prove** the files are currently downloadable/decryptable.
+
+## Follow-up validation
+- Confirm completion of all 56 tables, not merely an HTTP 202 response or a still-running job.
+- Check every Drive part and restore representative rows into a dedicated scratch database with fake data first.
+- Add a separately tested Storage-object verification/backup strategy and a complete schema/Auth export.
+- Once full recoverability is established, decide whether to promote this to the daily cron and disable the obsolete backup.
