@@ -60,3 +60,16 @@ This only stops **future** scheduled steps; it does not delete already encrypted
 - Inventory shows **42 current Storage objects**, 6 in `board-assets` and 36 in `textbooks` (about 353 MB in textbooks); their previous archive-index rows are present. Historic `backup_storage_items` includes many older no-longer-current assets; do not treat all index rows as current.
 - The current probe intentionally caps files at 8 MiB to avoid exhausting the Free Edge Function memory quota. **Larger PDFs and all other objects remain unverified**. Do not equate 8 verified files with complete Storage recovery.
 - No changes were made to Storage objects, Drive files, or application tables by this integrity check.
+
+## Verified current Storage archive index — 2026-12-24
+
+A new isolated, secret-protected function `storage-archive-index-v1` created an **encrypted current-Storage manifest** in private Google Drive. Verified its own complete read-back and SHA-256 integrity. The production database recorded `backup_runs.status=success,phase=storage_manifest_v1_verified,assets_total=42,manifest_file_id IS NOT NULL`.
+
+- **42 of 42 current Storage objects** (both `board-assets` and `textbooks`) matched the existing backup index rows by timestamp (to the millisecond), size, SHA-256 reference and non-empty Drive archive ID.
+- **42 of 42 corresponding Drive archive files were found** and each had the size expected for legacy AES-256-GCM encrypted raw bytes (`MATHASST1` prefix + IV + ciphertext/tag). Total active original bytes indexed: **370,881,757 bytes**.
+- A separate verifier `storage-archive-verify-v1` cryptographically checked **eight** individual current files (4 board assets and 4 textbook files) by downloading the current original and encrypted archived object and confirming decrypted SHA-256 and exact bytes/size. All eight HTTP 200.
+- **This does not prove all 42 encrypted archives can be decrypted or that they can be restored in the correct Auth/schema context.** The 34 remaining files have only metadata/size validation. The 8 MiB read-back probe intentionally does not download the largest PDFs.
+- Index-manifest rows contain private file paths/Drive IDs and must remain encrypted. No such content is committed to this GitHub branch.
+- The manifest contains **only existing archives**; no Storage files were deleted, uploaded, replaced or rewritten.
+
+The primary `v4:full` *database data* export is separate and is not deemed successful until its own completed run and verified manifest.
