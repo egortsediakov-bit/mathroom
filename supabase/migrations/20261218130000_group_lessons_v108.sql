@@ -227,6 +227,8 @@ as $$
   ), '[]'::jsonb)
   from public.student_sessions ss
   join public.lessons l on l.is_group
+  join public.students st on st.id = ss.student_id
+    and st.active = true and st.teacher_id = l.teacher_id
   left join public.lesson_participants lp
     on lp.lesson_id = l.id and lp.student_id = ss.student_id
   left join public.topics t on t.id = l.topic_id
