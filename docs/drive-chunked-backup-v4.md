@@ -51,3 +51,12 @@ This only stops **future** scheduled steps; it does not delete already encrypted
 - Check every Drive part and restore representative rows into a dedicated scratch database with fake data first.
 - Add a separately tested Storage-object verification/backup strategy and a complete schema/Auth export.
 - Once full recoverability is established, decide whether to promote this to the daily cron and disable the obsolete backup.
+
+## Independent Storage archive read-back checks (2026-12-24)
+
+- Deployed a separate **read-only**, `x-backup-secret` protected Edge Function `storage-archive-verify-v1`, source in `supabase/functions/storage-archive-verify-v1/index.ts`.
+- This function reads an existing `backup_storage_items` entry, downloads the current original from Supabase Storage, downloads the historic encrypted file from private Google Drive, decrypts `MATHASST1` AES-256-GCM bytes, and compares SHA-256 and exact length. It returns **only booleans/byte count**, no PII, filenames, file IDs or raw data.
+- **8 individual file checks passed with HTTP 200**: 4 from `board-assets` and 4 from `textbooks` (among them a 2.2 MB PDF). The original contents equal the decrypted historic archived contents.
+- Inventory shows **42 current Storage objects**, 6 in `board-assets` and 36 in `textbooks` (about 353 MB in textbooks); their previous archive-index rows are present. Historic `backup_storage_items` includes many older no-longer-current assets; do not treat all index rows as current.
+- The current probe intentionally caps files at 8 MiB to avoid exhausting the Free Edge Function memory quota. **Larger PDFs and all other objects remain unverified**. Do not equate 8 verified files with complete Storage recovery.
+- No changes were made to Storage objects, Drive files, or application tables by this integrity check.
