@@ -73,3 +73,30 @@ A new isolated, secret-protected function `storage-archive-index-v1` created an 
 - The manifest contains **only existing archives**; no Storage files were deleted, uploaded, replaced or rewritten.
 
 The primary `v4:full` *database data* export is separate and is not deemed successful until its own completed run and verified manifest.
+
+## Confirmed FULL application data export — 2026-12-25
+
+At `2026-12-25 07:25 UTC`, the production Supabase `backup_runs` record for run
+`cffae29b-8efe-4e9a-9d5e-b5bd7a604848` was independently checked:
+
+- `status = 'success'`
+- `phase = 'v4_public_data_parts_verified'`
+- **56 application tables**, **53,470 reported rows**, **371 individually encrypted pages**
+- `manifest_file_id IS NOT NULL`; finished `2026-12-24 15:16:04 UTC`.
+- All pages were read back, decrypted and SHA-256 verified before their
+  checkpoints advanced; encrypted final manifest was independently verified.
+- The standalone progress cron `mathroom-v4-full-export-progress` (job #7)
+  was **unscheduled immediately after confirmation**:
+  `cron.unschedule(...)=true`. A follow-up check showed only job #2 remains
+  among #2 and #7. The old daily job #2 was deliberately unchanged, and
+  still needs replacement since it fails to finish.
+- A 2026-12-25 01:00 UTC `drive-backup` record still shows `running`
+  without a completed database file/manifest: this old daily job is NOT
+  a successful backup.
+
+**This successful, application-data-only 56-table run is not a
+transactionally consistent, restorable pg_dump; group production migration
+release remains blocked until a proper PostgreSQL database backup
+(including Auth), an isolated restore rehearsal and rollback validation.
+The 42-file Storage manifest and 35-account Auth inventory are additional
+separate verified artifacts, not substitutes for that restore.**
