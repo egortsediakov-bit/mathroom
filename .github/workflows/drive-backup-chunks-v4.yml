@@ -1,0 +1,22 @@
+name: Drive chunked backup v4 source checks
+on:
+  push:
+    branches: [fix/drive-chunked-backup-v4]
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/functions/drive-backup-chunks-v4/**"
+      - "tests/drive-chunked-backup-v4.cjs"
+      - ".github/workflows/drive-backup-chunks-v4.yml"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Static backup safety checks
+        run: node tests/drive-chunked-backup-v4.cjs
