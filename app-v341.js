@@ -2382,14 +2382,14 @@ function openSmartWorksheetBuilder(batch,topicId,{studentId=""}={}){
 
 async function createAssignment(kind,studentId,topicId,count){
   const tasks=shuffle(S.exercises.filter(x=>{
-    if(x.topic_id!==topicId||x.kind!=='task'||!x.answer.trim())return false;
+    if(x.topic_id!==topicId||x.kind!=='task'||x.is_draft||!String(x.answer??'').trim())return false;
     if(kind==='test'){
       const meta=x.builder_meta&&typeof x.builder_meta==='object'?x.builder_meta:{};
       if(meta?.settings?.allow_tests===false)return false;
       if(meta?.task_type==='open')return false;
     }
     return true;
-  })).slice(0,count);if(!tasks.length)return toast(kind==='test'?'В теме нет задач, доступных для теста':'В теме нет задач с заполненными ответами');
+  })).slice(0,count);if(!tasks.length)return toast(kind==='test'?'В теме нет готовых задач, доступных для теста':'В теме нет готовых задач с заполненными ответами');
   const t=S.topics.find(x=>x.id===topicId),base={teacher_id:S.user.id,student_id:studentId,topic_id:topicId,title:`${kind==='homework'?'Домашняя работа':'Мини-тест'} · ${t?.title||''}`};
   const table=kind==='homework'?'homeworks':'tests',itemsTable=kind==='homework'?'homework_items':'test_items';
   const {data:parent,error}=await sb.from(table).insert(base).select().single();if(error)return fail(error);
