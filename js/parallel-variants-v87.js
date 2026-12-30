@@ -407,14 +407,21 @@
     generate.onclick=async()=>{
       generate.disabled=true;generate.textContent="Собираю…";
       await new Promise(r=>setTimeout(r,20));
+      lastResult=null;actions.hidden=true;status.hidden=true;grid.innerHTML="";
+      const teacherId=ctx.S.user?.id,requested=wanted;
       try{
-        const result=generateAll(ctx,row,wanted);
+        const {cfg,mode}=recipeMeta(row);
+        const topicIds=mode==="multi"?(Array.isArray(cfg.rows)?cfg.rows:[]).map(x=>x?.topic_id||x?.topic_snapshot?.id):[cfg.topic_id||cfg.topic_snapshot?.id];
+        const exercisePool=await ctx.loadSmartSetPool(topicIds);
+        if(!root.isConnected||ctx.S.user?.id!==teacherId||wanted!==requested)return;
+        const result=generateAll({...ctx,buildSmartTaskSet:options=>ctx.buildSmartTaskSet({...options,exercisePool})},row,requested);
+        ctx.rememberSmartSetSources({items:result.variants.flatMap(variant=>variant.batch.items||[])});
         renderResult(result);
         try{
           const update=await ctx.sb.from("task_set_recipes").update({use_count:(Number(row.use_count)||0)+1,last_used_at:new Date().toISOString()}).eq("id",row.id).select().single();
           if(!update.error&&update.data)ctx.S.taskSetRecipes=(ctx.S.taskSetRecipes||[]).map(x=>String(x.id)===String(row.id)?update.data:x);
         }catch{}
-      }catch(error){ctx.fail(error)}
+      }catch(error){if(root.isConnected&&ctx.S.user?.id===teacherId)ctx.fail(error)}
       finally{generate.disabled=false;generate.textContent="Собрать заново"}
     };
     root.querySelector("#parallelCopyAll").onclick=async()=>{if(!lastResult)return;await ctx.copyText(copyAllText(row,lastResult,false));ctx.toast("Все варианты скопированы")};

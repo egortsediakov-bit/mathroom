@@ -50,8 +50,13 @@
     return {requested,items,attempts,duplicates,rejected,fallbacks,lastError,generated:items.filter(x=>x.generated).length,uniqueSources:new Set(items.map(x=>String(x.source&&x.source.id||""))).size,counts,complete:items.length===requested,multiTopic:true,topicSnapshots,topicQuotas,topicSnapshot};
   };
 
-  API.openBuilder=(ctx,prefill={})=>{
-    const taskTopics=(ctx.S.topics||[]).filter(topic=>(ctx.S.exercises||[]).some(x=>String(x.topic_id)===String(topic.id)&&x.kind==="task"&&!x.is_draft&&String(x.answer||"").trim()));
+  API.openBuilder=async(ctx,prefill={})=>{
+    const loading=ctx.modal('<div role="status">Загружаем темы с готовыми задачами…</div>',"mr-smart-set-loading");
+    let taskTopics;
+    try{taskTopics=await ctx.loadSmartSetTopics();}
+    catch(error){if(loading.isConnected){loading.remove();ctx.fail(error);}return;}
+    if(!loading.isConnected)return;
+    loading.remove();
     if(!taskTopics.length)return ctx.toast("В личном банке пока нет задач с ответами");
     const grades=[...new Set(taskTopics.map(x=>Number(x.grade)).filter(Boolean))].sort((a,b)=>a-b);
     const recipe=prefill&&prefill.recipe&&typeof prefill.recipe==="object"?prefill.recipe:null;
@@ -88,11 +93,11 @@
     const grade=q("#smartSetGrade"),topic=q("#smartSetTopic"),count=q("#smartSetCount"),multiGrade=q("#smartSetMultiGrade"),multiRows=q("#smartMultiRows"),multiTotal=q("#smartMultiTotal"),multiAdd=q("#smartMultiAdd"),singlePanel=q("#smartSetSinglePanel"),multiPanel=q("#smartSetMultiPanel"),difficulty=q("#smartSetDifficulty"),templates=q("#smartSetTemplates"),student=q("#smartSetStudent"),status=q("#smartSetStatus"),actions=q("#smartSetActions"),list=q("#smartSetList"),generate=q("#smartSetGenerate"),saveRecipe=q("#smartSetSaveRecipe"),copy=q("#smartSetCopy"),copyAnswers=q("#smartSetCopyAnswers"),worksheet=q("#smartSetWorksheet"),saveSet=q("#smartSetSave"),homework=q("#smartSetHomework"),hint=q("#smartSetHint");
     difficulty.value=initialDiff;
     templates.checked=recipe?recipe.allow_templates!==false:true;
-    let lastBatch=null,builderMode="single";
+    let lastBatch=null,builderMode="single",revision=0;
 
     const topicsForGrade=g=>taskTopics.filter(x=>Number(x.grade)===Number(g));
     const fillTopics=()=>{const rows=topicsForGrade(grade.value),current=topic.value;topic.innerHTML=rows.map(x=>'<option value="'+x.id+'">'+ctx.esc(x.section||"Математика")+' · '+ctx.esc(x.title)+'</option>').join("");if(rows.some(x=>String(x.id)===String(current)))topic.value=current};
-    const resetResult=()=>{lastBatch=null;actions.hidden=true;status.hidden=true;list.innerHTML=""};
+    const resetResult=()=>{revision++;lastBatch=null;actions.hidden=true;status.hidden=true;list.innerHTML=""};
     const multiRowHtml=(selectedId="",value=3)=>{
       const rows=topicsForGrade(multiGrade.value),selected=rows.some(x=>String(x.id)===String(selectedId))?String(selectedId):String(rows[0]&&rows[0].id||"");
       return '<div class="mr-smart-multi-row"><select data-multi-topic>'+rows.map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+ctx.esc(x.section||"Математика")+' · '+ctx.esc(x.title)+'</option>').join("")+'</select><label><span>Задач</span><input data-multi-count type="number" min="1" max="20" step="1" value="'+Math.max(1,Math.min(20,Number(value)||3))+'"></label><button type="button" class="mr-smart-multi-remove" title="Убрать тему">×</button></div>';
@@ -147,15 +152,26 @@
       }
       window.MathroomSetRecipesV86?.save?.({S:ctx.S,sb:ctx.sb,esc:ctx.esc,modal:ctx.modal,toast:ctx.toast,fail:ctx.fail},data);
     };
-    generate.onclick=()=>{
-      if(builderMode==="multi"){
-        const rows=readMultiRows(),total=rows.reduce((sum,row)=>sum+row.count,0),uniqueTopics=new Set(rows.map(x=>x.topicId));
+    for(const control of [topic,count,difficulty,templates])control.onchange=resetResult;
+    generate.onclick=async()=>{
+      const multi=builderMode==="multi",rows=multi?readMultiRows():[{topicId:topic.value,count:Number(count.value)||10}];
+      if(multi){
+        const total=rows.reduce((sum,row)=>sum+row.count,0),uniqueTopics=new Set(rows.map(x=>x.topicId));
         if(uniqueTopics.size<2)return ctx.toast("Выбери минимум две разные темы");
         if(total>30)return ctx.toast("В одном комплекте максимум 30 задач");
-        renderBatch(buildMulti(ctx,{rows,difficulty:difficulty.value,allowTemplates:templates.checked}));
-        return;
       }
-      renderBatch(ctx.buildSmartTaskSet({topicId:topic.value,count:Number(count.value)||10,difficulty:difficulty.value,allowTemplates:templates.checked}));
+      resetResult();
+      const token=revision,teacherId=ctx.S.user?.id,opts={difficulty:difficulty.value,allowTemplates:templates.checked};
+      generate.disabled=true;generate.textContent="Загружаем задачи…";
+      try{
+        const exercisePool=await ctx.loadSmartSetPool(rows.map(row=>row.topicId));
+        if(!root.isConnected||token!==revision||ctx.S.user?.id!==teacherId)return;
+        const build=options=>ctx.buildSmartTaskSet({...options,exercisePool});
+        const batch=multi?buildMulti({...ctx,buildSmartTaskSet:build},{rows,...opts}):build({...rows[0],...opts});
+        ctx.rememberSmartSetSources(batch);
+        renderBatch(batch);
+      }catch(error){if(root.isConnected&&token===revision)ctx.fail(error)}
+      finally{generate.disabled=false;generate.textContent=builderMode==="multi"?"✦ Собрать по квотам":"✦ Собрать комплект"}
     };
     copy.onclick=()=>copyBatch(false);copyAnswers.onclick=()=>copyBatch(true);
     worksheet.onclick=()=>{if(!lastBatch||!lastBatch.items.length)return ctx.toast("Сначала собери комплект");ctx.openSmartWorksheetBuilder(lastBatch,lastBatch.multiTopic?null:topic.value,{studentId:student.value})};

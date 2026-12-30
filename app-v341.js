@@ -1968,9 +1968,66 @@ function smartSetDifficultySlots(count,mode){
   return keys.flatMap(k=>Array(counts[k]).fill(k));
 }
 
-function buildSmartTaskSet({topicId,count=10,difficulty="balanced",allowTemplates=true}={}){
+// Smart Sets use the complete personal ready-task inventory, not the bank's
+// bounded page cache. Only lightweight topic/answer rows are loaded on open;
+// full task bodies are fetched on demand for the selected topics.
+async function loadSmartSetRows(teacherId,{topicId=null,indexOnly=false}={}){
+  const found=[];let cursor=null;
+  for(;;){
+    if(S.user?.id!==teacherId)throw new Error('Сеанс преподавателя изменился');
+    let query=sb.from('exercises').select(indexOnly?'id,topic_id,answer':'*')
+      .eq('teacher_id',teacherId).eq('kind','task')
+      .or('is_draft.eq.false,is_draft.is.null').not('answer','is',null).neq('answer','');
+    if(topicId!==null)query=query.eq('topic_id',topicId);
+    if(cursor!==null)query=query.gt('id',cursor);
+    const {data,error}=await query.order('id',{ascending:true}).limit(1000);
+    if(error)throw error;
+    if(S.user?.id!==teacherId)throw new Error('Сеанс преподавателя изменился');
+    const page=data||[];
+    if(!page.length)return found;
+    if(!page[page.length-1]?.id||page[page.length-1].id===cursor)throw new Error('Не удалось продолжить загрузку задач');
+    cursor=page[page.length-1].id;
+    for(const row of page){
+      if(!String(row.answer??'').trim())continue;
+      if(indexOnly||(!row.is_draft&&row.kind==='task'&&String(row.teacher_id)===String(teacherId)&&String(row.topic_id)===String(topicId)))found.push(row);
+    }
+    // A short page may be a server-side cap; use the next cursor until empty.
+  }
+}
+async function loadSmartSetTopics(){
+  const teacherId=S.user?.id;
+  if(!teacherId)throw new Error('Войди в кабинет преподавателя');
+  const rows=await loadSmartSetRows(teacherId,{indexOnly:true});
+  const ready=new Set(rows.map(row=>String(row.topic_id)));
+  return (S.topics||[]).filter(topic=>ready.has(String(topic.id)));
+}
+async function loadSmartSetPool(topicIds){
+  const teacherId=S.user?.id;
+  if(!teacherId)throw new Error('Войди в кабинет преподавателя');
+  const owned=new Set((S.topics||[]).map(topic=>String(topic.id)));
+  const ids=[...new Set(topicIds.map(String))];
+  if(ids.some(id=>!owned.has(id)))throw new Error('Тема больше недоступна');
+  const rows=[];
+  for(const id of ids)rows.push(...await loadSmartSetRows(teacherId,{topicId:id}));
+  return rows;
+}
+function rememberSmartSetSources(batch){
+  // Preserve the existing source-id lookup for newly generated homework items
+  // without filling the global cache with all loaded bodies.
+  const selected=new Map();
+  for(const item of batch.items||[]){
+    const row=item.source;
+    if(row?.id&&row.teacher_id===S.user?.id&&!row.is_draft)selected.set(String(row.id),row);
+  }
+  if(!selected.size)return;
+  const rest=(S.exercises||[]).filter(row=>!selected.has(String(row.id)));
+  const keep=Math.max(0,1500-selected.size);
+  S.exercises=[...(keep?rest.slice(-keep):[]),...selected.values()].slice(-1500);
+}
+
+function buildSmartTaskSet({topicId,count=10,difficulty="balanced",allowTemplates=true,exercisePool=S.exercises}={}){
   const requested=Math.max(1,Math.min(30,Math.round(Number(count)||10)));
-  const pool=(S.exercises||[]).filter(x=>
+  const pool=(exercisePool||[]).filter(x=>
     String(x.topic_id)===String(topicId) &&
     x.kind==="task" &&
     !x.is_draft &&
@@ -2066,15 +2123,13 @@ async function assignSmartTaskSetHomework(batch,topicId,studentId,{title=""}={})
   await loadTeacher();toast(`Домашняя назначена: ${student.name} · ${rows.length} задач`);return parent;
 }
 
-function openSmartTaskSetBuilder(prefill={}){
-  const taskTopics=(S.topics||[]).filter(topic=>
-    (S.exercises||[]).some(x=>
-      String(x.topic_id)===String(topic.id) &&
-      x.kind==="task" &&
-      !x.is_draft &&
-      String(x.answer||"").trim()
-    )
-  );
+async function openSmartTaskSetBuilder(prefill={}){
+  const loading=modal('<div role="status">Загружаем темы с готовыми задачами…</div>','mr-smart-set-loading');
+  let taskTopics;
+  try{taskTopics=await loadSmartSetTopics();}
+  catch(error){if(loading.isConnected){loading.remove();fail(error);}return;}
+  if(!loading.isConnected)return;
+  loading.remove();
   if(!taskTopics.length)return toast("В личном банке пока нет задач с ответами");
   const grades=[...new Set(taskTopics.map(x=>Number(x.grade)).filter(Boolean))].sort((a,b)=>a-b);
   let initialGrade=Number(prefill.grade);
@@ -2146,13 +2201,21 @@ function openSmartTaskSetBuilder(prefill={}){
     await copyText(body);
     toast(withAnswers?"Комплект с ответами скопирован":"Листок без ответов скопирован");
   };
-  const render=()=>{
-    const batch=buildSmartTaskSet({
-      topicId:topic.value,
-      count:Number(count.value)||10,
-      difficulty:difficulty.value,
-      allowTemplates:templates.checked
-    });
+  let revision=0;
+  const reset=()=>{revision++;lastBatch=null;actions.hidden=true;status.hidden=true;list.innerHTML="";};
+  const render=async()=>{
+    reset();
+    const token=revision,teacherId=S.user?.id;
+    const options={topicId:topic.value,count:Number(count.value)||10,difficulty:difficulty.value,allowTemplates:templates.checked};
+    generate.disabled=true;generate.textContent="Загружаем задачи…";
+    let batch;
+    try{
+      const exercisePool=await loadSmartSetPool([options.topicId]);
+      if(!root.isConnected||token!==revision||S.user?.id!==teacherId)return;
+      batch=buildSmartTaskSet({...options,exercisePool});
+      rememberSmartSetSources(batch);
+    }catch(error){if(root.isConnected&&token===revision)fail(error);return;}
+    finally{generate.disabled=false;generate.textContent="✦ Собрать комплект";}
     lastBatch=batch;
     const got=batch.items.length;
     status.hidden=false;
@@ -2181,7 +2244,8 @@ function openSmartTaskSetBuilder(prefill={}){
     hydrateTaskMedia(list);
     typesetTaskMath(list);
   };
-  grade.onchange=()=>{fillTopics();lastBatch=null;actions.hidden=true;status.hidden=true;list.innerHTML=""};
+  grade.onchange=()=>{fillTopics();reset()};
+  for(const control of [topic,count,difficulty,templates])control.onchange=reset;
   generate.onclick=render;
   copy.onclick=()=>copyBatch(false);
   copyAnswers.onclick=()=>copyBatch(true);
@@ -2976,7 +3040,7 @@ function renderBank(){
     };
     if(window.MathroomMultiTopicSetsV85)return window.MathroomMultiTopicSetsV85.openBuilder({
       S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,
-      buildSmartTaskSet,taskVariantFingerprint,templateVariantValues,openSmartWorksheetBuilder,assignSmartTaskSetHomework
+      buildSmartTaskSet,loadSmartSetTopics,loadSmartSetPool,rememberSmartSetSources,taskVariantFingerprint,templateVariantValues,openSmartWorksheetBuilder,assignSmartTaskSetHomework
     },prefill);
     return openSmartTaskSetBuilder(prefill);
   };
@@ -2984,14 +3048,14 @@ function renderBank(){
     S,sb,modal,toast,
     openBuilder:prefill=>window.MathroomMultiTopicSetsV85?.openBuilder?.({
       S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,
-      buildSmartTaskSet,taskVariantFingerprint,templateVariantValues,openSmartWorksheetBuilder,assignSmartTaskSetHomework
+      buildSmartTaskSet,loadSmartSetTopics,loadSmartSetPool,rememberSmartSetSources,taskVariantFingerprint,templateVariantValues,openSmartWorksheetBuilder,assignSmartTaskSetHomework
     },prefill)
   });
   document.getElementById('openSavedSets').onclick=()=>window.MathroomSavedSetsV84?.openLibrary?.({S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,openSmartWorksheetBuilder,assignSmartTaskSetHomework});
   document.getElementById('openSetRecipes').onclick=()=>window.MathroomSetRecipesV86?.openLibrary?.({
     S,sb,esc,modal,toast,fail,
-    openBuilder:(prefill)=>window.MathroomMultiTopicSetsV85?.openBuilder?.({S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,buildSmartTaskSet,taskVariantFingerprint,templateVariantValues,openSmartWorksheetBuilder,assignSmartTaskSetHomework},prefill),
-    openParallel:(row)=>window.MathroomParallelVariantsV87?.open?.({S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,buildSmartTaskSet,taskVariantFingerprint,openSmartWorksheetBuilder,assignSmartTaskSetHomework,loadTeacher},row)
+    openBuilder:(prefill)=>window.MathroomMultiTopicSetsV85?.openBuilder?.({S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,buildSmartTaskSet,loadSmartSetTopics,loadSmartSetPool,rememberSmartSetSources,taskVariantFingerprint,templateVariantValues,openSmartWorksheetBuilder,assignSmartTaskSetHomework},prefill),
+    openParallel:(row)=>window.MathroomParallelVariantsV87?.open?.({S,sb,esc,nl,modal,toast,fail,copyText,diffLabel,taskConditionHtml,hydrateTaskMedia,typesetTaskMath,buildSmartTaskSet,loadSmartSetPool,rememberSmartSetSources,taskVariantFingerprint,openSmartWorksheetBuilder,assignSmartTaskSetHomework,loadTeacher},row)
   });
   document.getElementById('createBankTask').onclick=()=>{
     S.taskBuilderExerciseId=null;
